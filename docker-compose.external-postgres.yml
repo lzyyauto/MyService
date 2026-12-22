@@ -14,6 +14,8 @@ services:
     image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
     env_file:
       - .env
+    volumes:
+      - ${MYSERVICE_DATA_DIR:-./data}:/app/data
     ports:
       - "${MYSERVICE_PORT:-20035}:8000"
     depends_on:

@@ -28,6 +28,8 @@ def test_root_and_openapi_expose_only_active_http_features(
         "/api/v1/rest-records/sessions",
         "/api/v1/rest-records/sessions/{anchor_record_id}",
         "/api/v1/sport-records/",
+        "/api/zube/commands",
+        "/api/zube/report",
     }
 
 
@@ -59,6 +61,60 @@ def test_authentication_and_input_boundaries(
         headers=auth_headers,
         timeout=5,
     ).status_code == 422
+
+
+def test_zube_public_endpoints_work_without_authentication(
+    base_url: str,
+    prepared_backend: None,
+) -> None:
+    device_id = "zube-1c29043a8c64"
+    report = requests.post(
+        f"{base_url}/api/zube/report",
+        json={
+            "device_id": device_id,
+            "name": "功能测试设备",
+            "fw": "0.4.0",
+            "fingerprint": "1a2b3c4d",
+            "uptime": 100,
+            "wifi": {"ssid": "test", "rssi": -50, "ip": "192.168.1.23"},
+            "remote": {"rev": 12, "last_command": {"rev": 12, "ok": True, "error": ""}},
+        },
+        timeout=5,
+    )
+    assert report.status_code == 200, report.text
+    assert report.json() == {"ok": True}
+
+    heartbeat = requests.post(
+        f"{base_url}/api/zube/report",
+        json={
+            "device_id": device_id,
+            "heartbeat": True,
+            "fingerprint": "1a2b3c4d",
+            "uptime": 200,
+            "rev": 12,
+            "last_command": {"rev": 12, "ok": True, "error": ""},
+        },
+        timeout=5,
+    )
+    assert heartbeat.status_code == 200, heartbeat.text
+    assert heartbeat.json() == {"ok": True}
+
+    commands = requests.post(
+        f"{base_url}/api/zube/commands",
+        json={"device_id": device_id, "fw": "0.4.0", "rev": 0},
+        timeout=5,
+    )
+    assert commands.status_code == 200, commands.text
+    payload = commands.json()
+    assert payload["ok"] is True
+    assert "command" in payload
+
+    invalid = requests.post(
+        f"{base_url}/api/zube/report",
+        json={"device_id": "bad", "fingerprint": "1a2b3c4d"},
+        timeout=5,
+    )
+    assert invalid.status_code == 422
 
 
 def test_sleep_record_full_http_flow(

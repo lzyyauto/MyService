@@ -196,6 +196,19 @@ uv lock
 首次联调请按[本地手动测试操作手册](docs/Notion统一采集与运动映射/手动测试操作手册.md)执行，
 该流程不依赖 Docker。
 
+### Zube 设备公开接口
+
+始终注册、不要求鉴权，供 Zube 设备上报状态和轮询下发指令：
+
+- `POST /api/zube/report` - 接收完整上报或心跳
+- `POST /api/zube/commands` - 返回一条待处理指令或 `null`
+
+状态和指令分别保存在 `ZUBE_STATE_PATH`（默认 `data/zube/devices.json`）和
+`ZUBE_COMMAND_PATH`（默认 `data/zube/commands.json`）。指令文件由人工维护，只支持
+`add_request_page`，按 `rev` 判断是否下发；文件异常时服务端记录日志，对外仍返回空指令。
+接口无鉴权，只能依靠 HTTPS 和地址不公开保护。详见
+[`docs/zube远程上报与下发/README.md`](docs/zube远程上报与下发/README.md)。
+
 ### 可选公开调试接收器
 
 默认不注册。如需临时观察第三方 POST 请求，可在 `.env` 设置

@@ -43,6 +43,7 @@ app/
 │   ├── rest_records.py   # 当前睡眠业务 API
 │   ├── notion_ingest.py  # 认证的 Notion 页面采集与映射 API
 │   ├── public_request_dump.py # 可选公开调试接收器，默认不注册
+│   ├── zube.py           # Zube 设备公开上报与指令下发，无鉴权
 │   ├── gtd.py            # 已废弃，禁止注册
 │   ├── telegram.py       # 已废弃，禁止注册
 │   └── video_process.py  # 已废弃，禁止注册
@@ -153,6 +154,15 @@ FastAPI 仅开放：
 - `PUT /api/v1/notion-ingest/mappings/{database_id}`
 - `GET /api/v1/notion-ingest/mappings`
 
+另有始终注册、无鉴权的 Zube 设备接口：
+
+- `POST /api/zube/report`
+- `POST /api/zube/commands`
+
+它们读写 `ZUBE_STATE_PATH`（默认 `data/zube/devices.json`）和 `ZUBE_COMMAND_PATH`
+（默认 `data/zube/commands.json`），不访问数据库。指令文件异常时只记录服务端日志，
+对外仍返回 `200` 和空指令；接口无鉴权，不得公开暴露地址。
+
 当且仅当 `ENABLE_PUBLIC_REQUEST_DUMP=true` 时，另开放无鉴权的调试端点：
 
 - `POST /api/v1/public-request-dump/`
@@ -226,6 +236,7 @@ API、看板或 Notion 映射业务中使用或展示。
 
 - 应用：`APP_NAME`、`DEBUG`、`ENVIRONMENT`
 - 公开调试接收器：`ENABLE_PUBLIC_REQUEST_DUMP`（默认 `false`）
+- Zube 设备：`ZUBE_STATE_PATH`、`ZUBE_COMMAND_PATH`（本地 JSON 文件路径）
 - 数据库：`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`、`POSTGRES_HOST`、`POSTGRES_PORT`
 - 部署镜像：`MYSERVICE_BACKEND_IMAGE`、`MYSERVICE_FRONTEND_IMAGE`、`MYSERVICE_IMAGE_TAG`
 - Notion：`NOTION_TOKEN`、`NOTION_SLEEP_DATABASE_ID`、`NOTION_WAKE_DATABASE_ID`

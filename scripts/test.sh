@@ -29,11 +29,13 @@ run_unit_tests() {
     --cov=app.api.v1.endpoints.rest_records \
     --cov=app.api.v1.endpoints.notion_ingest \
     --cov=app.api.v1.endpoints.public_request_dump \
+    --cov=app.api.v1.endpoints.zube \
     --cov=app.core.security \
     --cov=app.services.inspiration \
     --cov=app.services.feishu \
     --cov=app.services.notion \
     --cov=app.services.notion_ingest \
+    --cov=app.services.zube \
     --cov=app.services.bark \
     --cov=app.workers.notion_delivery \
     --cov-report=term-missing \

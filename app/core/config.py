@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     ENVIRONMENT: str
     # 默认关闭。开启后会注册一个无鉴权、回显全部请求内容的临时调试端点。
     ENABLE_PUBLIC_REQUEST_DUMP: bool = False
+    # Zube 设备公开接口使用的本地 JSON 文件。
+    ZUBE_STATE_PATH: str = "data/zube/devices.json"
+    ZUBE_COMMAND_PATH: str = "data/zube/commands.json"
     # 以下废弃功能开关仅为兼容旧配置保留，主应用不再读取。
     ENABLE_TG_SERVICE: bool = False
 
@@ -29,6 +32,8 @@ class Settings(BaseSettings):
 
     # Docker配置
     POSTGRES_DATA_DIR: str
+    MYSERVICE_DATA_DIR: str = "./data"
+    MYSERVICE_CONFIG_DIR: str = "./config"
 
     # Notion 配置
     NOTION_TOKEN: Optional[str] = None

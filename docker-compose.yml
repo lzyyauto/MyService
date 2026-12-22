@@ -36,6 +36,8 @@ services:
     image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
     env_file:
       - .env
+    volumes:
+      - ${MYSERVICE_DATA_DIR:-./data}:/app/data
     ports:
       - "${PORT:-8000}:8000"
     environment:

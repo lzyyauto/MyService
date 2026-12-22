@@ -4,7 +4,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1.endpoints import notion_ingest, public_request_dump, rest_records, sport_records
+from app.api.v1.endpoints import notion_ingest, public_request_dump, rest_records, sport_records, zube
 from app.core.config import settings
 from app.db.init_db import init_db
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -66,6 +66,10 @@ def create_app() -> FastAPI:
             "description": "运动记录查询与统计",
         },
         {
+            "name": "Zube 设备",
+            "description": "Zube 设备的公开上报与指令下发，不要求鉴权",
+        },
+        {
             "name": "调试",
             "description": "仅在显式开启配置时暴露的公开请求接收器",
         },
@@ -95,6 +99,11 @@ def create_app() -> FastAPI:
         sport_records.router,
         prefix="/api/v1/sport-records",
         tags=["运动记录"],
+    )
+    app.include_router(
+        zube.router,
+        prefix="/api/zube",
+        tags=["Zube 设备"],
     )
     if settings.ENABLE_PUBLIC_REQUEST_DUMP:
         app.include_router(
