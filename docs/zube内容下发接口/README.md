@@ -2,9 +2,9 @@
 
 状态：已实现。
 
-协议依据：`/Users/zingliu/Code/my-service/docs/zube网络接口/internet.md`
-（设备上游文字与图片下发接口规范，位于本仓库之外）；设备上报与指令侧说明见
-[`docs/zube采集接口.md`](../zube采集接口.md) 与
+协议依据：[`docs/zube网络接口/internet.md`](../zube网络接口/internet.md)
+（设备上游文字与图片下发接口规范）；设备上报与指令侧说明见
+[`docs/zube远程上报与下发/zube采集接口.md`](../zube远程上报与下发/zube采集接口.md) 与
 [`docs/zube远程上报与下发/README.md`](../zube远程上报与下发/README.md)。
 
 ## 1. 目标

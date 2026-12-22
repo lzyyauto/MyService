@@ -2,7 +2,7 @@
 
 ## 目标
 
-为 Zube 设备新增两个公开接口，协议见 [`docs/zube采集接口.md`](../zube采集接口.md)：
+为 Zube 设备新增两个公开接口，协议见 [`zube采集接口.md`](zube采集接口.md)：
 
 - `POST /api/zube/report`：接收完整上报或心跳；
 - `POST /api/zube/commands`：返回一条待下发指令或 `null`。

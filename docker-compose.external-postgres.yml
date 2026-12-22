@@ -61,8 +61,6 @@ services:
     command: ["python", "-m", "app.workers.notion_delivery"]
 
   feishu-inspiration:
-    profiles:
-      - inspiration
     image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
     env_file:
       - .env
