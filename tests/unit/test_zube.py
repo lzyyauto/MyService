@@ -8,7 +8,11 @@ from app.api.v1.endpoints.zube import router as zube_router
 from app.core.config import settings
 from app.services.zube import (
     CommandValidationError,
+    MAX_IMAGE_BYTES,
+    MAX_MESSAGE_BYTES,
     MAX_REPORT_BODY_BYTES,
+    detect_image_media_type,
+    normalize_message,
     select_command,
     validate_command,
 )
@@ -79,6 +83,8 @@ def _valid_command() -> dict:
 def _client(monkeypatch, tmp_path) -> TestClient:
     monkeypatch.setattr(settings, "ZUBE_STATE_PATH", str(tmp_path / "devices.json"))
     monkeypatch.setattr(settings, "ZUBE_COMMAND_PATH", str(tmp_path / "commands.json"))
+    monkeypatch.setattr(settings, "ZUBE_MESSAGE_PATH", str(tmp_path / "messages.json"))
+    monkeypatch.setattr(settings, "ZUBE_IMAGE_PATH", str(tmp_path / "image.gif"))
     test_app = FastAPI()
     test_app.include_router(zube_router, prefix="/api/zube")
     return TestClient(test_app)
@@ -402,3 +408,224 @@ def test_select_command_ignores_revs_not_newer(tmp_path) -> None:
     assert select_command(path, 5) is None
     assert select_command(path, 6) is None
     assert select_command(path, 4) == (5, validate_command(_valid_command()))
+
+
+GIF_BYTES = b"GIF89a" + b"\x00" * 16
+
+
+def _write_messages(tmp_path, payload) -> None:
+    path = tmp_path / "messages.json"
+    if isinstance(payload, str):
+        path.write_text(payload, encoding="utf-8")
+    else:
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+
+def _write_image(tmp_path, data: bytes = GIF_BYTES) -> None:
+    (tmp_path / "image.gif").write_bytes(data)
+
+
+def test_message_returns_text_by_key(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_messages(
+        tmp_path,
+        {
+            "0001": "Hello World",
+            "0002": "你好，这里是 Z 收集系统",
+            "1": "One",
+        },
+    )
+
+    get_response = client.get("/api/zube/message/0001")
+    post_response = client.post("/api/zube/message/0002")
+    one_response = client.get("/api/zube/message/1")
+
+    assert get_response.status_code == 200
+    assert get_response.headers["content-type"] == "application/json; charset=utf-8"
+    assert get_response.headers["cache-control"] == "no-store"
+    assert get_response.headers["content-length"] == str(len(get_response.content))
+    assert get_response.json() == {"message": "Hello World"}
+    assert b"Hello World" in get_response.content
+
+    assert post_response.status_code == 200
+    assert post_response.json() == {"message": "你好，这里是 Z 收集系统"}
+    assert "你好".encode("utf-8") in post_response.content
+
+    assert one_response.json() == {"message": "One"}
+
+
+def test_message_head_matches_get_headers_without_body(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_messages(tmp_path, {"0001": "Hello World"})
+
+    get_response = client.get("/api/zube/message/0001")
+    head_response = client.head("/api/zube/message/0001")
+
+    assert head_response.status_code == 200
+    assert head_response.content == b""
+    assert head_response.headers["content-type"] == get_response.headers["content-type"]
+    assert head_response.headers["content-length"] == get_response.headers["content-length"]
+    assert head_response.headers["cache-control"] == "no-store"
+
+
+def test_message_table_changes_take_effect_without_restart(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_messages(tmp_path, {"0001": "第一版"})
+    assert client.get("/api/zube/message/0001").json() == {"message": "第一版"}
+
+    _write_messages(tmp_path, {"0001": "第二版"})
+
+    assert client.get("/api/zube/message/0001").json() == {"message": "第二版"}
+
+
+def test_message_allows_empty_string_and_normalizes_newlines(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_messages(tmp_path, {"0001": "", "0002": "a\r\nb\rc"})
+
+    assert client.get("/api/zube/message/0001").json() == {"message": ""}
+    assert client.get("/api/zube/message/0002").json() == {"message": "a\nb\nc"}
+
+
+def test_message_truncates_on_utf8_boundary(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_messages(tmp_path, {"0001": "汉" * 300})
+
+    response = client.get("/api/zube/message/0001")
+
+    message = response.json()["message"]
+    assert len(message.encode("utf-8")) <= MAX_MESSAGE_BYTES
+    assert message == "汉" * (MAX_MESSAGE_BYTES // 3)
+    assert normalize_message("a\r\nb\rc") == "a\nb\nc"
+    assert normalize_message("") == ""
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{broken",
+        "[]",
+        json.dumps({"0001": 123}),
+        json.dumps({"0001": None}),
+    ],
+)
+def test_message_invalid_table_returns_503_without_path(
+    monkeypatch,
+    tmp_path,
+    content,
+) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_messages(tmp_path, content)
+
+    response = client.get("/api/zube/message/0001")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "文案暂不可用"}
+    assert str(tmp_path) not in response.text
+
+
+def test_message_missing_table_returns_503(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+
+    response = client.get("/api/zube/message/0001")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "文案暂不可用"}
+
+
+def test_message_missing_key_returns_404(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_messages(tmp_path, {"0001": "Hello World"})
+
+    response = client.get("/api/zube/message/0002")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "文案编号不存在"}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_image_returns_file_bytes(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_image(tmp_path)
+
+    get_response = client.get("/api/zube/image")
+    post_response = client.post("/api/zube/image")
+    head_response = client.head("/api/zube/image")
+
+    assert get_response.status_code == 200
+    assert get_response.content == GIF_BYTES
+    assert get_response.headers["content-type"] == "image/gif"
+    assert get_response.headers["content-length"] == str(len(GIF_BYTES))
+    assert get_response.headers["cache-control"] == "no-store"
+
+    assert post_response.status_code == 200
+    assert post_response.content == GIF_BYTES
+
+    assert head_response.status_code == 200
+    assert head_response.content == b""
+    assert head_response.headers["content-type"] == "image/gif"
+    assert head_response.headers["content-length"] == str(len(GIF_BYTES))
+    assert head_response.headers["cache-control"] == "no-store"
+
+
+def test_image_replacement_takes_effect_without_restart(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_image(tmp_path, GIF_BYTES)
+    assert client.get("/api/zube/image").content == GIF_BYTES
+
+    replacement = b"\x89PNG\r\n\x1a\n" + b"\x01" * 10
+    _write_image(tmp_path, replacement)
+
+    response = client.get("/api/zube/image")
+    assert response.content == replacement
+    assert response.headers["content-type"] == "image/png"
+
+
+@pytest.mark.parametrize(
+    ("data", "media_type"),
+    [
+        (b"GIF87a....", "image/gif"),
+        (b"GIF89a....", "image/gif"),
+        (b"\x89PNG\r\n\x1a\n....", "image/png"),
+        (b"\xff\xd8\xff\xe0....", "image/jpeg"),
+        (b"BM....", "image/bmp"),
+        (b"RIFF....WEBP", None),
+        (b"", None),
+    ],
+)
+def test_detect_image_media_type(data, media_type) -> None:
+    assert detect_image_media_type(data) == media_type
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"not-an-image",
+        b"GIF89a" + b"0" * MAX_IMAGE_BYTES,
+    ],
+)
+def test_image_invalid_asset_returns_503_without_path(
+    monkeypatch,
+    tmp_path,
+    content,
+) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_image(tmp_path, content)
+
+    response = client.get("/api/zube/image")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "图片暂不可用"}
+    assert str(tmp_path) not in response.text
+
+
+def test_image_missing_file_returns_503(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+
+    response = client.get("/api/zube/image")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "图片暂不可用"}

@@ -29,6 +29,8 @@ def test_root_and_openapi_expose_only_active_http_features(
         "/api/v1/rest-records/sessions/{anchor_record_id}",
         "/api/v1/sport-records/",
         "/api/zube/commands",
+        "/api/zube/image",
+        "/api/zube/message/{key}",
         "/api/zube/report",
     }
 
@@ -115,6 +117,38 @@ def test_zube_public_endpoints_work_without_authentication(
         timeout=5,
     )
     assert invalid.status_code == 422
+
+
+def test_zube_content_endpoints_work_without_authentication(
+    base_url: str,
+    prepared_backend: None,
+) -> None:
+    message = requests.get(f"{base_url}/api/zube/message/0001", timeout=5)
+    assert message.status_code == 200, message.text
+    assert message.headers["Content-Type"] == "application/json; charset=utf-8"
+    assert message.headers["Cache-Control"] == "no-store"
+    assert int(message.headers["Content-Length"]) == len(message.content)
+    assert message.json() == {"message": "Hello World"}
+
+    post_message = requests.post(f"{base_url}/api/zube/message/0002", timeout=5)
+    assert post_message.status_code == 200, post_message.text
+    assert post_message.json() == {"message": "你好，这里是 Z 收集系统"}
+
+    missing_key = requests.get(f"{base_url}/api/zube/message/9999", timeout=5)
+    assert missing_key.status_code == 404
+
+    image = requests.get(f"{base_url}/api/zube/image", timeout=5)
+    assert image.status_code == 200
+    assert image.headers["Content-Type"] == "image/gif"
+    assert image.headers["Cache-Control"] == "no-store"
+    assert int(image.headers["Content-Length"]) == len(image.content)
+    assert image.content.startswith(b"GIF89a")
+
+    head_image = requests.head(f"{base_url}/api/zube/image", timeout=5)
+    assert head_image.status_code == 200
+    assert head_image.headers["Content-Type"] == "image/gif"
+    assert int(head_image.headers["Content-Length"]) == len(image.content)
+    assert head_image.content == b""
 
 
 def test_sleep_record_full_http_flow(

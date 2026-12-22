@@ -158,10 +158,15 @@ FastAPI 仅开放：
 
 - `POST /api/zube/report`
 - `POST /api/zube/commands`
+- `GET|POST|HEAD /api/zube/message/{key}`
+- `GET|POST|HEAD /api/zube/image`
 
-它们读写 `ZUBE_STATE_PATH`（默认 `data/zube/devices.json`）和 `ZUBE_COMMAND_PATH`
-（默认 `data/zube/commands.json`），不访问数据库。指令文件异常时只记录服务端日志，
-对外仍返回 `200` 和空指令；接口无鉴权，不得公开暴露地址。
+上报与指令读写 `ZUBE_STATE_PATH`（默认 `data/zube/devices.json`）和 `ZUBE_COMMAND_PATH`
+（默认 `data/zube/commands.json`）；文案接口读取 `ZUBE_MESSAGE_PATH`（默认
+`data/zube/messages.json`，每次请求重新读取的“编号 → 文字”JSON 对象），图片接口读取
+`ZUBE_IMAGE_PATH`（默认 `data/gifs/rem-preview.gif`，支持 GIF／PNG／JPEG／BMP 且不超过
+1.5 MB）。均不访问数据库。指令文件异常时只记录服务端日志，对外仍返回 `200` 和空指令；
+文案编号不存在返回 `404`，文案表或图片异常返回 `503`；接口无鉴权，不得公开暴露地址。
 
 当且仅当 `ENABLE_PUBLIC_REQUEST_DUMP=true` 时，另开放无鉴权的调试端点：
 
@@ -236,7 +241,8 @@ API、看板或 Notion 映射业务中使用或展示。
 
 - 应用：`APP_NAME`、`DEBUG`、`ENVIRONMENT`
 - 公开调试接收器：`ENABLE_PUBLIC_REQUEST_DUMP`（默认 `false`）
-- Zube 设备：`ZUBE_STATE_PATH`、`ZUBE_COMMAND_PATH`（本地 JSON 文件路径）
+- Zube 设备：`ZUBE_STATE_PATH`、`ZUBE_COMMAND_PATH`、`ZUBE_MESSAGE_PATH`、
+  `ZUBE_IMAGE_PATH`（本地文件路径）
 - 数据库：`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`、`POSTGRES_HOST`、`POSTGRES_PORT`
 - 部署镜像：`MYSERVICE_BACKEND_IMAGE`、`MYSERVICE_FRONTEND_IMAGE`、`MYSERVICE_IMAGE_TAG`
 - Notion：`NOTION_TOKEN`、`NOTION_SLEEP_DATABASE_ID`、`NOTION_WAKE_DATABASE_ID`

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import ValidationError
 
 from app.core.config import settings
@@ -16,6 +16,12 @@ from app.schemas.zube import (
 from app.services.zube import (
     MAX_COMMAND_BODY_BYTES,
     MAX_REPORT_BODY_BYTES,
+    ImageAssetError,
+    MessageKeyNotFound,
+    MessageTableError,
+    load_image,
+    load_message,
+    normalize_message,
     record_report,
     select_command,
 )
@@ -94,3 +100,101 @@ async def poll_commands(request: Request) -> dict[str, Any]:
         return {"ok": True, "command": None}
     rev, command = selected
     return {"ok": True, "rev": rev, "command": command}
+
+
+_NO_STORE = {"Cache-Control": "no-store"}
+
+_MESSAGE_SUMMARY = "按编号返回 Zube 请求页文字"
+_MESSAGE_DESCRIPTION = (
+    "公开接口，不要求鉴权。每次请求读取 ZUBE_MESSAGE_PATH 指向的 JSON 文案表，"
+    "按字符串编号精确匹配并返回 {\"message\": \"...\"}。"
+    "编号不存在返回 404；文案表缺失或无效返回 503。"
+)
+_IMAGE_SUMMARY = "返回 Zube 请求页图片"
+_IMAGE_DESCRIPTION = (
+    "公开接口，不要求鉴权。每次请求读取 ZUBE_IMAGE_PATH 指向的图片文件，"
+    "直接返回完整图片二进制并设置对应 Content-Type。"
+    "文件缺失、超限或格式不受支持时返回 503。"
+)
+
+
+def _message_response(key: str, method: str) -> Response:
+    try:
+        text = load_message(Path(settings.ZUBE_MESSAGE_PATH), key)
+    except MessageKeyNotFound:
+        raise HTTPException(
+            status_code=404,
+            detail="文案编号不存在",
+            headers=_NO_STORE,
+        )
+    except MessageTableError:
+        raise HTTPException(
+            status_code=503,
+            detail="文案暂不可用",
+            headers=_NO_STORE,
+        )
+
+    payload = json.dumps(
+        {"message": normalize_message(text)},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    media_type = "application/json; charset=utf-8"
+    headers = {**_NO_STORE, "Content-Length": str(len(payload))}
+    if method == "HEAD":
+        return Response(status_code=200, media_type=media_type, headers=headers)
+    return Response(content=payload, media_type=media_type, headers=headers)
+
+
+def _image_response(method: str) -> Response:
+    try:
+        data, media_type = load_image(Path(settings.ZUBE_IMAGE_PATH))
+    except ImageAssetError:
+        raise HTTPException(
+            status_code=503,
+            detail="图片暂不可用",
+            headers=_NO_STORE,
+        )
+
+    headers = {**_NO_STORE, "Content-Length": str(len(data))}
+    if method == "HEAD":
+        return Response(status_code=200, media_type=media_type, headers=headers)
+    return Response(content=data, media_type=media_type, headers=headers)
+
+
+@router.get(
+    "/message/{key}",
+    summary=_MESSAGE_SUMMARY,
+    description=_MESSAGE_DESCRIPTION,
+)
+@router.post(
+    "/message/{key}",
+    summary=_MESSAGE_SUMMARY,
+    description=_MESSAGE_DESCRIPTION,
+)
+async def message(key: str, request: Request) -> Response:
+    return _message_response(key, request.method)
+
+
+@router.head("/message/{key}", include_in_schema=False)
+async def message_head(key: str) -> Response:
+    return _message_response(key, "HEAD")
+
+
+@router.get(
+    "/image",
+    summary=_IMAGE_SUMMARY,
+    description=_IMAGE_DESCRIPTION,
+)
+@router.post(
+    "/image",
+    summary=_IMAGE_SUMMARY,
+    description=_IMAGE_DESCRIPTION,
+)
+async def image(request: Request) -> Response:
+    return _image_response(request.method)
+
+
+@router.head("/image", include_in_schema=False)
+async def image_head() -> Response:
+    return _image_response("HEAD")

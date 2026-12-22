@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 MAX_REPORT_BODY_BYTES = 256 * 1024
 MAX_COMMAND_BODY_BYTES = 16 * 1024
+MAX_MESSAGE_BYTES = 767
+MAX_IMAGE_BYTES = 1572864
 
 _HEADER_NAME_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _LOCKS: dict[str, threading.Lock] = {}
@@ -29,6 +31,18 @@ _LOCKS_GUARD = threading.Lock()
 
 class CommandValidationError(ValueError):
     """指令文件中的单条指令不符合约束。"""
+
+
+class MessageTableError(Exception):
+    """文案表缺失、结构无效或条目值无效。"""
+
+
+class MessageKeyNotFound(Exception):
+    """文案表中不存在请求的编号。"""
+
+
+class ImageAssetError(Exception):
+    """图片资源缺失、不可读、超限或格式不受支持。"""
 
 
 def _lock_for(path: Path) -> threading.Lock:
@@ -333,3 +347,67 @@ def select_command(
     if not eligible:
         return None
     return min(eligible, key=lambda item: item[0])
+
+
+def load_message(path: Path, key: str) -> str:
+    """按编号从文案表读取文字；每次请求重新读取文件。"""
+    if not path.exists():
+        logger.warning("Zube 文案表不存在：%s", path)
+        raise MessageTableError("文案表不存在")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        logger.warning("Zube 文案表无效：%s", path)
+        raise MessageTableError("文案表无效")
+    if not isinstance(raw, dict):
+        logger.warning("Zube 文案表根节点必须是对象：%s", path)
+        raise MessageTableError("文案表根节点必须是对象")
+    if key not in raw:
+        raise MessageKeyNotFound(key)
+    value = raw[key]
+    if not isinstance(value, str):
+        logger.warning("Zube 文案表条目值必须是字符串：%s", path)
+        raise MessageTableError("文案表条目值必须是字符串")
+    return value
+
+
+def normalize_message(text: str, max_bytes: int = MAX_MESSAGE_BYTES) -> str:
+    """规范换行并按 UTF-8 字节上限在字符边界截断。"""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    encoded = normalized.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return normalized
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def detect_image_media_type(data: bytes) -> str | None:
+    """根据文件头魔数识别设备支持的图片类型。"""
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"BM"):
+        return "image/bmp"
+    return None
+
+
+def load_image(path: Path) -> tuple[bytes, str]:
+    """读取图片资源并校验大小与格式；每次请求重新读取文件。"""
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        logger.warning("Zube 图片资源不可读：%s（%s）", path, error)
+        raise ImageAssetError("图片资源不可读") from error
+    if not data:
+        logger.warning("Zube 图片资源为空：%s", path)
+        raise ImageAssetError("图片资源为空")
+    if len(data) > MAX_IMAGE_BYTES:
+        logger.warning("Zube 图片资源超过大小限制：%s", path)
+        raise ImageAssetError("图片资源超过大小限制")
+    media_type = detect_image_media_type(data)
+    if media_type is None:
+        logger.warning("Zube 图片资源格式不受支持：%s", path)
+        raise ImageAssetError("图片资源格式不受支持")
+    return data, media_type

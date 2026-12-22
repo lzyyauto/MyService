@@ -17,6 +17,24 @@
 |---|---|---|
 | `ZUBE_STATE_PATH` | `data/zube/devices.json` | 接口自动读写的设备状态文件 |
 | `ZUBE_COMMAND_PATH` | `data/zube/commands.json` | 人工维护的下发指令文件 |
+| `ZUBE_MESSAGE_PATH` | `data/zube/messages.json` | 请求页文字接口读取的编号文案表 |
+| `ZUBE_IMAGE_PATH` | `data/gifs/rem-preview.gif` | 请求页图片接口读取的图片资源 |
+
+### 请求页内容接口
+
+供设备请求页轮询，均始终注册、不要求鉴权：
+
+- `GET|POST|HEAD /api/zube/message/{key}`：每次读取 `ZUBE_MESSAGE_PATH` 指向的
+  JSON 对象（编号 → 文字），按字符串键精确匹配，返回
+  `{"message": "..."}`；换行规范为 `\n`，文字按 767 字节 UTF-8 截断。
+  编号不存在返回 `404`，文件缺失／无效／值非字符串返回 `503`。
+- `GET|POST|HEAD /api/zube/image`：每次读取 `ZUBE_IMAGE_PATH` 指向的文件并直接返回
+  图片二进制，按文件头识别 GIF／PNG／JPEG／BMP 并设置 `Content-Type`。
+  文件缺失、为空、超过 1.5 MB 或格式不支持返回 `503`。
+
+两个接口均带 `Cache-Control: no-store` 和显式 `Content-Length`，不启用压缩。
+失败时设备保留旧内容并在 60 秒后重试。设计与测试说明见
+[`docs/zube内容下发接口/README.md`](../zube内容下发接口/README.md)。
 
 ### 设备状态文件
 

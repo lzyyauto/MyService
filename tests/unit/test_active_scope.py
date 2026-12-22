@@ -26,6 +26,8 @@ def test_only_active_http_routes_are_registered(monkeypatch) -> None:
         "/api/v1/rest-records/sessions/{anchor_record_id}",
         "/api/v1/sport-records/",
         "/api/zube/commands",
+        "/api/zube/image",
+        "/api/zube/message/{key}",
         "/api/zube/report",
         "/docs",
         "/redoc",
@@ -48,6 +50,8 @@ def test_only_active_http_routes_are_registered(monkeypatch) -> None:
         "/api/v1/rest-records/sessions/{anchor_record_id}",
         "/api/v1/sport-records/",
         "/api/zube/commands",
+        "/api/zube/image",
+        "/api/zube/message/{key}",
         "/api/zube/report",
     }
 

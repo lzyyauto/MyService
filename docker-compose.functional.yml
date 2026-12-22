@@ -18,6 +18,10 @@ services:
       NOTION_SLEEP_DATABASE_ID: ""
       NOTION_WAKE_DATABASE_ID: ""
       BARK_DEFAULT_DEVICE_KEY: ""
+      ZUBE_MESSAGE_PATH: /app/fixtures/zube/messages.json
+      ZUBE_IMAGE_PATH: /app/fixtures/zube/rem-preview.gif
+    volumes:
+      - ./tests/fixtures/zube:/app/fixtures/zube:ro
     depends_on:
       db:
         condition: service_healthy
