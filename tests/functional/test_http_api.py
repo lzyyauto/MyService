@@ -28,8 +28,9 @@ def test_root_and_openapi_expose_only_active_http_features(
         "/api/v1/rest-records/sessions",
         "/api/v1/rest-records/sessions/{anchor_record_id}",
         "/api/v1/sport-records/",
+        "/api/zube/board",
         "/api/zube/commands",
-        "/api/zube/image",
+        "/api/zube/image/{name}",
         "/api/zube/message/{key}",
         "/api/zube/report",
     }
@@ -137,18 +138,30 @@ def test_zube_content_endpoints_work_without_authentication(
     missing_key = requests.get(f"{base_url}/api/zube/message/9999", timeout=5)
     assert missing_key.status_code == 404
 
-    image = requests.get(f"{base_url}/api/zube/image", timeout=5)
+    image = requests.get(f"{base_url}/api/zube/image/rem-preview.gif", timeout=5)
     assert image.status_code == 200
     assert image.headers["Content-Type"] == "image/gif"
     assert image.headers["Cache-Control"] == "no-store"
     assert int(image.headers["Content-Length"]) == len(image.content)
     assert image.content.startswith(b"GIF89a")
 
-    head_image = requests.head(f"{base_url}/api/zube/image", timeout=5)
+    head_image = requests.head(f"{base_url}/api/zube/image/rem-preview.gif", timeout=5)
     assert head_image.status_code == 200
     assert head_image.headers["Content-Type"] == "image/gif"
     assert int(head_image.headers["Content-Length"]) == len(image.content)
     assert head_image.content == b""
+
+    missing_image = requests.get(f"{base_url}/api/zube/image/missing.gif", timeout=5)
+    assert missing_image.status_code == 404
+
+    board = requests.get(f"{base_url}/api/zube/board", timeout=5)
+    assert board.status_code == 200
+    assert board.headers["Content-Type"] == "image/png"
+    assert board.headers["Cache-Control"] == "no-store"
+    assert int(board.headers["Content-Length"]) == len(board.content)
+    assert board.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert int.from_bytes(board.content[16:20], "big") == 240
+    assert int.from_bytes(board.content[20:24], "big") == 240
 
 
 def test_sleep_record_full_http_flow(

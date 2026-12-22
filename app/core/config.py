@@ -16,9 +16,12 @@ class Settings(BaseSettings):
     # Zube 设备公开接口使用的本地 JSON 文件。
     ZUBE_STATE_PATH: str = "data/zube/devices.json"
     ZUBE_COMMAND_PATH: str = "data/zube/commands.json"
-    # Zube 请求页内容：编号文案表和图片资源。
+    # Zube 请求页内容：编号文案表、图片目录和留言板。
     ZUBE_MESSAGE_PATH: str = "data/zube/messages.json"
-    ZUBE_IMAGE_PATH: str = "data/gifs/rem-preview.gif"
+    ZUBE_IMAGE_DIR: str = "data/images"
+    ZUBE_BOARD_PATH: str = "data/zube/board.json"
+    ZUBE_BOARD_REFRESH_SECONDS: int = 60
+    ZUBE_BOARD_FONT_PATH: Optional[str] = None
     # 以下废弃功能开关仅为兼容旧配置保留，主应用不再读取。
     ENABLE_TG_SERVICE: bool = False
 

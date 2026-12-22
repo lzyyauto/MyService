@@ -45,6 +45,10 @@ class ImageAssetError(Exception):
     """图片资源缺失、不可读、超限或格式不受支持。"""
 
 
+class ImageNotFound(Exception):
+    """请求的图片名称无效或文件不存在。"""
+
+
 def _lock_for(path: Path) -> threading.Lock:
     key = str(path.resolve())
     with _LOCKS_GUARD:
@@ -393,8 +397,31 @@ def detect_image_media_type(data: bytes) -> str | None:
     return None
 
 
-def load_image(path: Path) -> tuple[bytes, str]:
-    """读取图片资源并校验大小与格式；每次请求重新读取文件。"""
+def resolve_image_path(directory: Path, name: str) -> Path:
+    """把图片名称解析为目录内的文件路径，拒绝路径穿越和隐藏文件。"""
+    if (
+        not name
+        or name in {".", ".."}
+        or name.startswith(".")
+        or "/" in name
+        or "\\" in name
+        or "\x00" in name
+    ):
+        raise ImageNotFound("图片名称无效")
+    base = directory.resolve()
+    candidate = (base / name).resolve()
+    try:
+        candidate.relative_to(base)
+    except ValueError as error:
+        raise ImageNotFound("图片名称超出目录") from error
+    if not candidate.is_file():
+        raise ImageNotFound("图片不存在")
+    return candidate
+
+
+def load_named_image(directory: Path, name: str) -> tuple[bytes, str]:
+    """按名称读取图片资源并校验大小与格式；每次请求重新读取文件。"""
+    path = resolve_image_path(directory, name)
     try:
         data = path.read_bytes()
     except OSError as error:

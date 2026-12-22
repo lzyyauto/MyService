@@ -36,6 +36,7 @@ run_unit_tests() {
     --cov=app.services.notion \
     --cov=app.services.notion_ingest \
     --cov=app.services.zube \
+    --cov=app.services.zube_board \
     --cov=app.services.bark \
     --cov=app.workers.notion_delivery \
     --cov-report=term-missing \

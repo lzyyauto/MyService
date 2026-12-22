@@ -8,11 +8,13 @@ from app.api.v1.endpoints.zube import router as zube_router
 from app.core.config import settings
 from app.services.zube import (
     CommandValidationError,
+    ImageNotFound,
     MAX_IMAGE_BYTES,
     MAX_MESSAGE_BYTES,
     MAX_REPORT_BODY_BYTES,
     detect_image_media_type,
     normalize_message,
+    resolve_image_path,
     select_command,
     validate_command,
 )
@@ -84,7 +86,10 @@ def _client(monkeypatch, tmp_path) -> TestClient:
     monkeypatch.setattr(settings, "ZUBE_STATE_PATH", str(tmp_path / "devices.json"))
     monkeypatch.setattr(settings, "ZUBE_COMMAND_PATH", str(tmp_path / "commands.json"))
     monkeypatch.setattr(settings, "ZUBE_MESSAGE_PATH", str(tmp_path / "messages.json"))
-    monkeypatch.setattr(settings, "ZUBE_IMAGE_PATH", str(tmp_path / "image.gif"))
+    monkeypatch.setattr(settings, "ZUBE_IMAGE_DIR", str(tmp_path / "images"))
+    monkeypatch.setattr(settings, "ZUBE_BOARD_PATH", str(tmp_path / "board.json"))
+    monkeypatch.setattr(settings, "ZUBE_BOARD_REFRESH_SECONDS", 60)
+    monkeypatch.setattr(settings, "ZUBE_BOARD_FONT_PATH", None)
     test_app = FastAPI()
     test_app.include_router(zube_router, prefix="/api/zube")
     return TestClient(test_app)
@@ -424,8 +429,14 @@ def _write_messages(tmp_path, payload) -> None:
         )
 
 
-def _write_image(tmp_path, data: bytes = GIF_BYTES) -> None:
-    (tmp_path / "image.gif").write_bytes(data)
+def _write_image(
+    tmp_path,
+    data: bytes = GIF_BYTES,
+    name: str = "rem-preview.gif",
+) -> None:
+    directory = tmp_path / "images"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / name).write_bytes(data)
 
 
 def test_message_returns_text_by_key(monkeypatch, tmp_path) -> None:
@@ -550,9 +561,9 @@ def test_image_returns_file_bytes(monkeypatch, tmp_path) -> None:
     client = _client(monkeypatch, tmp_path)
     _write_image(tmp_path)
 
-    get_response = client.get("/api/zube/image")
-    post_response = client.post("/api/zube/image")
-    head_response = client.head("/api/zube/image")
+    get_response = client.get("/api/zube/image/rem-preview.gif")
+    post_response = client.post("/api/zube/image/rem-preview.gif")
+    head_response = client.head("/api/zube/image/rem-preview.gif")
 
     assert get_response.status_code == 200
     assert get_response.content == GIF_BYTES
@@ -570,17 +581,42 @@ def test_image_returns_file_bytes(monkeypatch, tmp_path) -> None:
     assert head_response.headers["cache-control"] == "no-store"
 
 
+def test_image_by_different_names(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_image(tmp_path, GIF_BYTES, "a.gif")
+    png = b"\x89PNG\r\n\x1a\n" + b"\x01" * 10
+    _write_image(tmp_path, png, "b.png")
+
+    first = client.get("/api/zube/image/a.gif")
+    second = client.get("/api/zube/image/b.png")
+
+    assert first.status_code == 200
+    assert first.content == GIF_BYTES
+    assert first.headers["content-type"] == "image/gif"
+    assert second.status_code == 200
+    assert second.content == png
+    assert second.headers["content-type"] == "image/png"
+
+
 def test_image_replacement_takes_effect_without_restart(monkeypatch, tmp_path) -> None:
     client = _client(monkeypatch, tmp_path)
     _write_image(tmp_path, GIF_BYTES)
-    assert client.get("/api/zube/image").content == GIF_BYTES
+    assert client.get("/api/zube/image/rem-preview.gif").content == GIF_BYTES
 
     replacement = b"\x89PNG\r\n\x1a\n" + b"\x01" * 10
     _write_image(tmp_path, replacement)
 
-    response = client.get("/api/zube/image")
+    response = client.get("/api/zube/image/rem-preview.gif")
     assert response.content == replacement
     assert response.headers["content-type"] == "image/png"
+
+
+def test_old_image_path_is_removed(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    _write_image(tmp_path)
+
+    assert client.get("/api/zube/image").status_code == 404
+    assert client.get("/api/zube/image/").status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -615,17 +651,52 @@ def test_image_invalid_asset_returns_503_without_path(
     client = _client(monkeypatch, tmp_path)
     _write_image(tmp_path, content)
 
-    response = client.get("/api/zube/image")
+    response = client.get("/api/zube/image/rem-preview.gif")
 
     assert response.status_code == 503
     assert response.json() == {"detail": "图片暂不可用"}
     assert str(tmp_path) not in response.text
 
 
-def test_image_missing_file_returns_503(monkeypatch, tmp_path) -> None:
+def test_image_missing_file_returns_404(monkeypatch, tmp_path) -> None:
     client = _client(monkeypatch, tmp_path)
 
-    response = client.get("/api/zube/image")
+    response = client.get("/api/zube/image/missing.gif")
 
-    assert response.status_code == 503
-    assert response.json() == {"detail": "图片暂不可用"}
+    assert response.status_code == 404
+    assert response.json() == {"detail": "图片不存在"}
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        ".",
+        "..",
+        "../secret.gif",
+        "sub/a.gif",
+        "sub\\a.gif",
+        ".hidden.gif",
+        "a\x00.gif",
+    ],
+)
+def test_resolve_image_path_rejects_unsafe_names(tmp_path, name) -> None:
+    directory = tmp_path / "images"
+    directory.mkdir()
+    (tmp_path / "secret.gif").write_bytes(GIF_BYTES)
+    (directory / "a.gif").write_bytes(GIF_BYTES)
+
+    with pytest.raises(ImageNotFound):
+        resolve_image_path(directory, name)
+
+
+def test_resolve_image_path_rejects_symlink_escape(tmp_path) -> None:
+    directory = tmp_path / "images"
+    directory.mkdir()
+    outside = tmp_path / "secret.gif"
+    outside.write_bytes(GIF_BYTES)
+    (directory / "link.gif").symlink_to(outside)
+
+    with pytest.raises(ImageNotFound):
+        resolve_image_path(directory, "link.gif")

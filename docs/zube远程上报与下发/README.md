@@ -18,7 +18,10 @@
 | `ZUBE_STATE_PATH` | `data/zube/devices.json` | 接口自动读写的设备状态文件 |
 | `ZUBE_COMMAND_PATH` | `data/zube/commands.json` | 人工维护的下发指令文件 |
 | `ZUBE_MESSAGE_PATH` | `data/zube/messages.json` | 请求页文字接口读取的编号文案表 |
-| `ZUBE_IMAGE_PATH` | `data/gifs/rem-preview.gif` | 请求页图片接口读取的图片资源 |
+| `ZUBE_IMAGE_DIR` | `data/images` | 请求页图片接口读取的图片目录 |
+| `ZUBE_BOARD_PATH` | `data/zube/board.json` | 留言板接口读取的留言 JSON |
+| `ZUBE_BOARD_REFRESH_SECONDS` | `60` | 留言板检查 JSON 是否变化的最小间隔 |
+| `ZUBE_BOARD_FONT_PATH` | 空 | 留言板字体路径，留空自动查找中文字体 |
 
 ### 请求页内容接口
 
@@ -28,11 +31,15 @@
   JSON 对象（编号 → 文字），按字符串键精确匹配，返回
   `{"message": "..."}`；换行规范为 `\n`，文字按 767 字节 UTF-8 截断。
   编号不存在返回 `404`，文件缺失／无效／值非字符串返回 `503`。
-- `GET|POST|HEAD /api/zube/image`：每次读取 `ZUBE_IMAGE_PATH` 指向的文件并直接返回
-  图片二进制，按文件头识别 GIF／PNG／JPEG／BMP 并设置 `Content-Type`。
-  文件缺失、为空、超过 1.5 MB 或格式不支持返回 `503`。
+- `GET|POST|HEAD /api/zube/image/{name}`：从 `ZUBE_IMAGE_DIR` 读取带扩展名的文件名对应
+  图片并直接返回二进制，按文件头识别 GIF／PNG／JPEG／BMP 并设置 `Content-Type`。
+  名称无效或文件不存在返回 `404`；为空、超过 1.5 MB 或格式不支持返回 `503`。
+- `GET|POST|HEAD /api/zube/board`：读取 `ZUBE_BOARD_PATH` 指向的留言板 JSON，返回
+  240×240 PNG。JSON 结构为 `{"title": "留言板", "messages": ["...", "..."]}`，
+  `title` 可选；按 `ZUBE_BOARD_REFRESH_SECONDS` 间隔检查文件，内容未变化时复用缓存，
+  变化时才重新绘制。JSON 异常或缺失时保留上次成功图片，从未成功过则返回 `503`。
 
-两个接口均带 `Cache-Control: no-store` 和显式 `Content-Length`，不启用压缩。
+三个接口均带 `Cache-Control: no-store` 和显式 `Content-Length`，不启用压缩。
 失败时设备保留旧内容并在 60 秒后重试。设计与测试说明见
 [`docs/zube内容下发接口/README.md`](../zube内容下发接口/README.md)。
 

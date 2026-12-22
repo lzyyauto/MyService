@@ -17,14 +17,16 @@ from app.services.zube import (
     MAX_COMMAND_BODY_BYTES,
     MAX_REPORT_BODY_BYTES,
     ImageAssetError,
+    ImageNotFound,
     MessageKeyNotFound,
     MessageTableError,
-    load_image,
     load_message,
+    load_named_image,
     normalize_message,
     record_report,
     select_command,
 )
+from app.services.zube_board import BoardUnavailable, get_board_image
 
 router = APIRouter()
 
@@ -110,11 +112,17 @@ _MESSAGE_DESCRIPTION = (
     "按字符串编号精确匹配并返回 {\"message\": \"...\"}。"
     "编号不存在返回 404；文案表缺失或无效返回 503。"
 )
-_IMAGE_SUMMARY = "返回 Zube 请求页图片"
+_IMAGE_SUMMARY = "按名称返回 Zube 请求页图片"
 _IMAGE_DESCRIPTION = (
-    "公开接口，不要求鉴权。每次请求读取 ZUBE_IMAGE_PATH 指向的图片文件，"
+    "公开接口，不要求鉴权。每次请求从 ZUBE_IMAGE_DIR 读取指定文件名对应的图片，"
     "直接返回完整图片二进制并设置对应 Content-Type。"
-    "文件缺失、超限或格式不受支持时返回 503。"
+    "文件不存在或名称无效返回 404；文件超限或格式不受支持返回 503。"
+)
+_BOARD_SUMMARY = "返回 Zube 请求页留言板图片"
+_BOARD_DESCRIPTION = (
+    "公开接口，不要求鉴权。按 ZUBE_BOARD_REFRESH_SECONDS 间隔读取 "
+    "ZUBE_BOARD_PATH 指向的留言板 JSON，内容变化时绘制 240×240 PNG；"
+    "内容未变化时复用缓存。留言板不可用时返回 503。"
 )
 
 
@@ -146,9 +154,15 @@ def _message_response(key: str, method: str) -> Response:
     return Response(content=payload, media_type=media_type, headers=headers)
 
 
-def _image_response(method: str) -> Response:
+def _image_response(name: str, method: str) -> Response:
     try:
-        data, media_type = load_image(Path(settings.ZUBE_IMAGE_PATH))
+        data, media_type = load_named_image(Path(settings.ZUBE_IMAGE_DIR), name)
+    except ImageNotFound:
+        raise HTTPException(
+            status_code=404,
+            detail="图片不存在",
+            headers=_NO_STORE,
+        )
     except ImageAssetError:
         raise HTTPException(
             status_code=503,
@@ -156,6 +170,27 @@ def _image_response(method: str) -> Response:
             headers=_NO_STORE,
         )
 
+    headers = {**_NO_STORE, "Content-Length": str(len(data))}
+    if method == "HEAD":
+        return Response(status_code=200, media_type=media_type, headers=headers)
+    return Response(content=data, media_type=media_type, headers=headers)
+
+
+def _board_response(method: str) -> Response:
+    try:
+        data = get_board_image(
+            Path(settings.ZUBE_BOARD_PATH),
+            refresh_seconds=settings.ZUBE_BOARD_REFRESH_SECONDS,
+            font_path=settings.ZUBE_BOARD_FONT_PATH,
+        )
+    except BoardUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="留言板暂不可用",
+            headers=_NO_STORE,
+        )
+
+    media_type = "image/png"
     headers = {**_NO_STORE, "Content-Length": str(len(data))}
     if method == "HEAD":
         return Response(status_code=200, media_type=media_type, headers=headers)
@@ -182,19 +217,38 @@ async def message_head(key: str) -> Response:
 
 
 @router.get(
-    "/image",
+    "/image/{name}",
     summary=_IMAGE_SUMMARY,
     description=_IMAGE_DESCRIPTION,
 )
 @router.post(
-    "/image",
+    "/image/{name}",
     summary=_IMAGE_SUMMARY,
     description=_IMAGE_DESCRIPTION,
 )
-async def image(request: Request) -> Response:
-    return _image_response(request.method)
+async def image(name: str, request: Request) -> Response:
+    return _image_response(name, request.method)
 
 
-@router.head("/image", include_in_schema=False)
-async def image_head() -> Response:
-    return _image_response("HEAD")
+@router.head("/image/{name}", include_in_schema=False)
+async def image_head(name: str) -> Response:
+    return _image_response(name, "HEAD")
+
+
+@router.get(
+    "/board",
+    summary=_BOARD_SUMMARY,
+    description=_BOARD_DESCRIPTION,
+)
+@router.post(
+    "/board",
+    summary=_BOARD_SUMMARY,
+    description=_BOARD_DESCRIPTION,
+)
+async def board(request: Request) -> Response:
+    return _board_response(request.method)
+
+
+@router.head("/board", include_in_schema=False)
+async def board_head() -> Response:
+    return _board_response("HEAD")

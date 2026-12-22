@@ -19,7 +19,9 @@ services:
       NOTION_WAKE_DATABASE_ID: ""
       BARK_DEFAULT_DEVICE_KEY: ""
       ZUBE_MESSAGE_PATH: /app/fixtures/zube/messages.json
-      ZUBE_IMAGE_PATH: /app/fixtures/zube/rem-preview.gif
+      ZUBE_IMAGE_DIR: /app/fixtures/zube/images
+      ZUBE_BOARD_PATH: /app/fixtures/zube/board.json
+      ZUBE_BOARD_FONT_PATH: /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
     volumes:
       - ./tests/fixtures/zube:/app/fixtures/zube:ro
     depends_on:

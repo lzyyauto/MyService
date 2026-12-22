@@ -203,15 +203,19 @@ uv lock
 - `POST /api/zube/report` - 接收完整上报或心跳
 - `POST /api/zube/commands` - 返回一条待处理指令或 `null`
 - `GET|POST|HEAD /api/zube/message/{key}` - 按编号返回文案表文字，JSON `{"message": "..."}`
-- `GET|POST|HEAD /api/zube/image` - 直接返回图片／GIF 二进制
+- `GET|POST|HEAD /api/zube/image/{name}` - 返回图片目录中指定文件名的图片二进制
+- `GET|POST|HEAD /api/zube/board` - 返回 240×240 留言板 PNG
 
 状态和指令分别保存在 `ZUBE_STATE_PATH`（默认 `data/zube/devices.json`）和
 `ZUBE_COMMAND_PATH`（默认 `data/zube/commands.json`）。指令文件由人工维护，只支持
 `add_request_page`，按 `rev` 判断是否下发；文件异常时服务端记录日志，对外仍返回空指令。
 文案表由 `ZUBE_MESSAGE_PATH`（默认 `data/zube/messages.json`）指定，为“编号 → 文字”
-JSON 对象，每次请求重新读取；图片由 `ZUBE_IMAGE_PATH`（默认
-`data/gifs/rem-preview.gif`）指定，支持 GIF／PNG／JPEG／BMP，单文件不超过 1.5 MB。
-文案表缺失或无效返回 `503`，编号不存在返回 `404`；图片不可用时返回 `503`。
+JSON 对象，每次请求重新读取；图片由 `ZUBE_IMAGE_DIR`（默认 `data/images`）指定，按文件名
+读取并支持 GIF／PNG／JPEG／BMP，单文件不超过 1.5 MB；留言板由 `ZUBE_BOARD_PATH`
+（默认 `data/zube/board.json`）指定，按 `ZUBE_BOARD_REFRESH_SECONDS`（默认 60 秒）检查
+内容变化，变化时才重新绘制，字体可通过 `ZUBE_BOARD_FONT_PATH` 指定。
+文案表缺失或无效返回 `503`，编号不存在返回 `404`；图片不存在返回 `404`，不可用返回
+`503`；留言板不可用返回 `503`。
 接口无鉴权，只能依靠 HTTPS 和地址不公开保护。详见
 [`docs/zube远程上报与下发/README.md`](docs/zube远程上报与下发/README.md) 与
 [`docs/zube内容下发接口/README.md`](docs/zube内容下发接口/README.md)。
