@@ -15,21 +15,35 @@ from PIL import Image, ImageDraw, ImageFont
 logger = logging.getLogger(__name__)
 
 BOARD_SIZE = 240
-HEADER_HEIGHT = 42
-PADDING_X = 12
-CONTENT_TOP = HEADER_HEIGHT + 8
+PADDING_X = 14
+TITLE_Y = 8
+CONTENT_TOP = 58
 CONTENT_BOTTOM_PADDING = 10
-TITLE_FONT_SIZE = 20
-BODY_FONT_SIZE = 16
-LINE_HEIGHT = 22
+TITLE_FONT_SIZE = 26
+BODY_FONT_SIZE = 19
+LINE_HEIGHT = 26
+MESSAGE_GAP = 4
+DIVIDER_Y = 46
 DEFAULT_TITLE = "留言板"
 EMPTY_TEXT = "暂无留言"
 ELLIPSIS = "…"
 
+_BACKGROUND_COLOR = "#000000"
+_TITLE_COLOR = "#FFFFFF"
+_BODY_COLOR = "#F5F5F5"
+_EMPTY_COLOR = "#888888"
+_ELLIPSIS_COLOR = "#CCCCCC"
+_DIVIDER_COLORS = ("#FF8FAB", "#FFD966", "#7DF9FF", "#A0FF9E")
+_SPARKLE_COLOR = "#FFD966"
+_SPARKLE_SMALL_COLOR = "#FF8FAB"
+
 _FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/zcool/ZCOOLKuaiLe-Regular.ttf",
+    "/usr/local/share/fonts/ZCOOLKuaiLe-Regular.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/System/Library/Fonts/Supplemental/Yuanti.ttc",
     "/System/Library/Fonts/PingFang.ttc",
     "/System/Library/Fonts/STHeiti Medium.ttc",
     "/Library/Fonts/Arial Unicode.ttf",
@@ -180,42 +194,83 @@ def _wrap_text(
     return lines
 
 
+def _draw_star(
+    draw: ImageDraw.ImageDraw,
+    cx: float,
+    cy: float,
+    radius: float,
+    color: str,
+) -> None:
+    inner = radius * 0.28
+    points = [
+        (cx, cy - radius),
+        (cx + inner, cy - inner),
+        (cx + radius, cy),
+        (cx + inner, cy + inner),
+        (cx, cy + radius),
+        (cx - inner, cy + inner),
+        (cx - radius, cy),
+        (cx - inner, cy - inner),
+    ]
+    draw.polygon(
+        [(int(round(x)), int(round(y))) for x, y in points],
+        fill=color,
+    )
+
+
+def _draw_divider(draw: ImageDraw.ImageDraw) -> None:
+    """绘制标题下方的四色分隔线。"""
+    start_x = PADDING_X
+    end_x = BOARD_SIZE - PADDING_X
+    segment_width = (end_x - start_x) / len(_DIVIDER_COLORS)
+    for index, color in enumerate(_DIVIDER_COLORS):
+        x0 = int(start_x + index * segment_width)
+        x1 = int(start_x + (index + 1) * segment_width)
+        draw.line((x0, DIVIDER_Y, x1, DIVIDER_Y), fill=color, width=3)
+        draw.ellipse(
+            (x0 - 1, DIVIDER_Y - 2, x0 + 2, DIVIDER_Y + 1),
+            fill=color,
+        )
+        draw.ellipse(
+            (x1 - 2, DIVIDER_Y - 2, x1 + 1, DIVIDER_Y + 1),
+            fill=color,
+        )
+
+
 def render_board(content: BoardContent, font_path: str | None = None) -> bytes:
-    """把留言内容绘制成 240×240 PNG。"""
-    image = Image.new("RGB", (BOARD_SIZE, BOARD_SIZE), "#FBF7EE")
+    """把留言内容绘制成 240×240 黑底 PNG。"""
+    image = Image.new("RGB", (BOARD_SIZE, BOARD_SIZE), _BACKGROUND_COLOR)
     draw = ImageDraw.Draw(image)
     title_font = _load_font(font_path, TITLE_FONT_SIZE)
     body_font = _load_font(font_path, BODY_FONT_SIZE)
 
-    draw.rectangle((0, 0, BOARD_SIZE, HEADER_HEIGHT), fill="#2F5D50")
+    _draw_star(draw, 222, 20, 6, _SPARKLE_COLOR)
+    _draw_star(draw, 207, 34, 3, _SPARKLE_SMALL_COLOR)
+    _draw_divider(draw)
+
     content_width = BOARD_SIZE - 2 * PADDING_X
-    title = _truncate_to_width(draw, content.title, title_font, content_width)
-    title_width = _text_width(draw, title, title_font)
-    title_bbox = draw.textbbox((0, 0), title, font=title_font)
-    title_height = title_bbox[3] - title_bbox[1]
-    title_y = (HEADER_HEIGHT - title_height) // 2 - title_bbox[1]
+    title = _truncate_to_width(
+        draw,
+        content.title,
+        title_font,
+        content_width - 44,
+    )
     draw.text(
-        ((BOARD_SIZE - title_width) // 2, title_y),
+        (PADDING_X, TITLE_Y),
         title,
         font=title_font,
-        fill="#FFFFFF",
+        fill=_TITLE_COLOR,
+        stroke_width=1,
+        stroke_fill=_TITLE_COLOR,
     )
 
     available_height = BOARD_SIZE - CONTENT_TOP - CONTENT_BOTTOM_PADDING
-    max_lines = max(1, available_height // LINE_HEIGHT)
-    bullet = "•"
-    bullet_width = _text_width(draw, bullet + " ", body_font)
-
-    lines: list[tuple[bool, str]] = []
-    for message in content.messages:
-        wrapped = _wrap_text(
-            draw,
-            message,
-            body_font,
-            content_width - bullet_width,
-        )
-        for index, line_text in enumerate(wrapped):
-            lines.append((index == 0, line_text))
+    lines: list[tuple[int, str]] = []
+    for message_index, message in enumerate(content.messages):
+        wrapped = _wrap_text(draw, message, body_font, content_width)
+        for line_index, line_text in enumerate(wrapped):
+            gap = MESSAGE_GAP if message_index > 0 and line_index == 0 else 0
+            lines.append((gap, line_text))
 
     if not lines:
         empty_width = _text_width(draw, EMPTY_TEXT, body_font)
@@ -224,33 +279,41 @@ def render_board(content: BoardContent, font_path: str | None = None) -> bytes:
             ((BOARD_SIZE - empty_width) // 2, empty_y),
             EMPTY_TEXT,
             font=body_font,
-            fill="#888888",
+            fill=_EMPTY_COLOR,
+            stroke_width=1,
+            stroke_fill=_EMPTY_COLOR,
         )
     else:
-        overflow = len(lines) > max_lines
-        displayed = lines[: max_lines - 1] if overflow else lines
+        total_height = sum(LINE_HEIGHT + gap for gap, _ in lines)
+        overflow = total_height > available_height
+        budget = available_height - LINE_HEIGHT if overflow else available_height
         y = CONTENT_TOP
-        for is_first, line_text in displayed:
-            if is_first:
+        used_height = 0
+        for gap, line_text in lines:
+            cost = gap + LINE_HEIGHT
+            if used_height + cost > budget:
+                break
+            y += gap
+            if line_text:
                 draw.text(
                     (PADDING_X, y),
-                    bullet,
+                    line_text,
                     font=body_font,
-                    fill="#2F5D50",
+                    fill=_BODY_COLOR,
+                    stroke_width=1,
+                    stroke_fill=_BODY_COLOR,
                 )
-            draw.text(
-                (PADDING_X + bullet_width, y),
-                line_text,
-                font=body_font,
-                fill="#222222",
-            )
             y += LINE_HEIGHT
+            used_height += cost
+
         if overflow:
             draw.text(
                 (PADDING_X, y),
                 ELLIPSIS,
                 font=body_font,
-                fill="#666666",
+                fill=_ELLIPSIS_COLOR,
+                stroke_width=1,
+                stroke_fill=_ELLIPSIS_COLOR,
             )
 
     buffer = io.BytesIO()

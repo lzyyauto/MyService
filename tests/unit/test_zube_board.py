@@ -100,6 +100,7 @@ def test_render_board_returns_240_png() -> None:
     assert image.format == "PNG"
     assert image.size == (240, 240)
     assert image.mode == "RGB"
+    assert image.getpixel((0, 0)) == (0, 0, 0)
     assert len(png) < 1572864
 
 
