@@ -1,83 +1,65 @@
-# 外部 PostgreSQL 部署：本文件绝不创建 db 服务。
-# POSTGRES_HOST、POSTGRES_PORT、POSTGRES_USER、POSTGRES_PASSWORD、POSTGRES_DB 均来自 .env。
+# 外部 PostgreSQL，独立使用本文件。配置仅按角色传入，不挂载 .env。
+x-db: &db
+  POSTGRES_HOST: ${POSTGRES_HOST:-}
+  POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+  POSTGRES_DB: ${POSTGRES_DB:?请填写数据库名}
+  POSTGRES_USER: ${POSTGRES_USER:?请填写数据库用户}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请填写数据库密码}
+
+x-sync: &sync
+  <<: *db
+  NOTION_TOKEN: ${NOTION_TOKEN:-}
+  BARK_BASE_URL: ${BARK_BASE_URL:-https://api.day.app}
+  BARK_DEFAULT_DEVICE_KEY: ${BARK_DEFAULT_DEVICE_KEY:-}
+
+x-api: &api
+  image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
+  init: true
+  restart: unless-stopped
+  depends_on:
+    migrate: {condition: service_completed_successfully, restart: true}
+
 services:
   migrate:
     image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
-    env_file:
-      - .env
-    restart: "no"
     init: true
-    command:
-      ["sh", "-ec", "python -m app.db.migration_baseline && alembic upgrade head"]
+    restart: "no"
+    environment: *db
+    healthcheck: {disable: true}
+    command: ["sh", "-ec", "python -m app.db.migration_baseline && alembic upgrade head"]
 
   web:
-    image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
-    env_file:
-      - .env
-    volumes:
-      - ${MYSERVICE_DATA_DIR:-./data}:/app/data
-    ports:
-      - "${MYSERVICE_PORT:-20035}:8000"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-        restart: true
-    restart: unless-stopped
-    init: true
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/ >/dev/null"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+    <<: *api
+    ports: ["${MYSERVICE_PORT:-20035}:8000"]
+    volumes: ["${WEB_DATA_DIR:-${MYSERVICE_DATA_DIR:-./data}}:/app/data"]
+    environment:
+      <<: *sync
+      NOTION_SLEEP_DATABASE_ID: ${NOTION_SLEEP_DATABASE_ID:-}
+      NOTION_WAKE_DATABASE_ID: ${NOTION_WAKE_DATABASE_ID:-}
+      ENABLE_PUBLIC_REQUEST_DUMP: ${ENABLE_PUBLIC_REQUEST_DUMP:-false}
+      ZUBE_STATE_PATH: ${ZUBE_STATE_PATH:-data/zube/devices.json}
+      ZUBE_COMMAND_PATH: ${ZUBE_COMMAND_PATH:-data/zube/commands.json}
+      ZUBE_MESSAGE_PATH: ${ZUBE_MESSAGE_PATH:-data/zube/messages.json}
+      ZUBE_IMAGE_DIR: ${ZUBE_IMAGE_DIR:-data/images}
+      ZUBE_BOARD_PATH: ${ZUBE_BOARD_PATH:-data/zube/board.json}
+      ZUBE_BOARD_REFRESH_SECONDS: ${ZUBE_BOARD_REFRESH_SECONDS:-60}
+      ZUBE_BOARD_FONT_PATH: ${ZUBE_BOARD_FONT_PATH:-}
+
+  notion-delivery:
+    <<: *api
+    command: ["python", "-m", "app.workers.notion_delivery"]
+    healthcheck: {disable: true}
+    environment:
+      <<: *sync
+      NOTION_DELIVERY_POLL_INTERVAL_SECONDS: ${NOTION_DELIVERY_POLL_INTERVAL_SECONDS:-5}
+      NOTION_DELIVERY_RETRY_DELAY_SECONDS: ${NOTION_DELIVERY_RETRY_DELAY_SECONDS:-30}
+      NOTION_DELIVERY_LEASE_SECONDS: ${NOTION_DELIVERY_LEASE_SECONDS:-300}
 
   frontend:
     image: ${MYSERVICE_FRONTEND_IMAGE:-lzyyauto/myservice-frontend}:${MYSERVICE_IMAGE_TAG:-latest}
-    ports:
-      - "${FRONTEND_PORT:-3000}:80"
-    environment:
-      BACKEND_UPSTREAM: web:8000
-      NGINX_ENVSUBST_FILTER: BACKEND_UPSTREAM
+    ports: ["${FRONTEND_PORT:-3000}:80"]
+    environment: {BACKEND_UPSTREAM: "web:8000", NGINX_ENVSUBST_FILTER: BACKEND_UPSTREAM}
     depends_on:
-      web:
-        condition: service_healthy
-        restart: true
+      web: {condition: service_healthy, restart: true}
     restart: unless-stopped
     init: true
-
-  notion-delivery:
-    image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
-    env_file:
-      - .env
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-        restart: true
-    restart: unless-stopped
-    init: true
-    healthcheck:
-      disable: true
-    command: ["python", "-m", "app.workers.notion_delivery"]
-
-  feishu-inspiration:
-    image: ${MYSERVICE_BACKEND_IMAGE:-lzyyauto/myservice}:${MYSERVICE_IMAGE_TAG:-latest}
-    env_file:
-      - .env
-    environment:
-      INSPIRATION_DOC_PATH: /app/data/inspirations.md
-      FEISHU_CONFIG_PATH: ${FEISHU_CONFIG_PATH:-}
-    volumes:
-      - ${MYSERVICE_DATA_DIR:-./data}:/app/data
-      - ${MYSERVICE_CONFIG_DIR:-./config}:/app/config:ro
-    logging:
-      driver: none
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-        restart: true
-    restart: unless-stopped
-    init: true
-    healthcheck:
-      disable: true
-    command: ["python", "-m", "app.workers.feishu_inspiration"]

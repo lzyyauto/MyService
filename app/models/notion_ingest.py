@@ -1,7 +1,7 @@
 """Notion 标准页面载荷的本地采集、映射和投递模型。"""
 
+import time
 import uuid
-from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -21,7 +22,7 @@ from app.db.base_class import Base
 
 
 def _now_timestamp() -> int:
-    return int(datetime.utcnow().timestamp())
+    return int(time.time())
 
 
 class NotionDatabaseMapping(Base):
@@ -80,6 +81,10 @@ class SportRecord(Base):
     """从运动 Notion 页面严格解析出的本地业务记录。"""
 
     __tablename__ = "sport_record"
+    __table_args__ = (
+        UniqueConstraint("source_event_id"),
+        Index("ix_sport_user_day_time_id", "user_id", "occurred_on", "occurred_at", "id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
@@ -87,7 +92,6 @@ class SportRecord(Base):
         UUID(as_uuid=True),
         ForeignKey("notion_ingest_events.id"),
         nullable=False,
-        unique=True,
         index=True,
     )
     sport_type = Column(String, nullable=False)
@@ -112,6 +116,7 @@ class NotionDelivery(Base):
     """向 Notion 投递一个页面的持久化任务。"""
 
     __tablename__ = "notion_deliveries"
+    __table_args__ = (UniqueConstraint("event_id"),)
 
     STATUS_PENDING = "pending"
     STATUS_PROCESSING = "processing"
@@ -123,7 +128,6 @@ class NotionDelivery(Base):
         UUID(as_uuid=True),
         ForeignKey("notion_ingest_events.id"),
         nullable=False,
-        unique=True,
         index=True,
     )
     notion_payload = Column(JSONB, nullable=False)

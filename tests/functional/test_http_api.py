@@ -406,10 +406,45 @@ def test_deprecated_routes_are_unreachable(
     base_url: str,
     prepared_backend: None,
 ) -> None:
-    for path in (
-        "/api/v1/gtd-tasks/",
-        "/api/v1/telegram/",
-        "/api/v1/video-process/",
-        "/downloads/example",
+    for method, path in (
+        ("GET", "/api/v1/gtd-tasks/"),
+        ("POST", "/api/v1/gtd-tasks/"),
+        ("GET", "/api/v1/telegram/"),
+        ("POST", "/api/v1/telegram/download"),
+        ("GET", "/api/v1/video-process/"),
+        ("POST", "/api/v1/video-process/"),
+        ("POST", "/api/v1/video-process/parse-url"),
+        ("GET", "/api/v1/video-process/example"),
+        ("GET", "/downloads/example"),
     ):
-        assert requests.get(f"{base_url}{path}", timeout=5).status_code == 404
+        response = requests.request(method, f"{base_url}{path}", timeout=5, allow_redirects=False)
+        assert response.status_code == 404, (method, path)
+
+
+def test_cross_year_session_bounds_and_scoped_delete(base_url, prepared_backend, auth_headers):
+    """日期窗口两侧都必须参与配对，删除不能越过当前用户边界。"""
+    from os import environ
+    from uuid import uuid4
+
+    ids = [str(uuid4()) for _ in range(5)]
+    with psycopg2.connect(host="127.0.0.1", port=int(environ.get("FUNCTIONAL_TEST_DB_PORT", "15432")),
+                          user="functional", password="functional", dbname="functional") as db:
+        with db.cursor() as cursor:
+            cursor.execute("INSERT INTO users VALUES ('boundary', 'boundary-key', NOW(), NOW())")
+            for i, value in enumerate(("2024-12-31T23:10", "2025-01-01T07:10", "2025-01-31T23:00",
+                                       "2025-02-01T06:00", "2025-02-01T07:00")):
+                ts = int(datetime.fromisoformat(value + "+08:00").timestamp())
+                cursor.execute("""INSERT INTO rest_records
+                    (id,user_id,rest_time,rest_type,month_str,created_at,updated_at)
+                    VALUES (%s,'boundary',%s,%s,'test',0,0)""", (ids[i], ts, (0, 1, 0, 1, 1)[i]))
+    db.close()
+    url = base_url + "/api/v1/rest-records/sessions"
+    headers = {"Authorization": "Bearer boundary-key"}
+    january = requests.get(url, params={"period": "2025-01"}, headers=headers, timeout=5).json()
+    assert january["pagination"]["total_items"] == 1
+    assert january["records"][0]["duration_hours"] == 8
+    assert requests.delete(f"{url}/{ids[0]}", headers=auth_headers, timeout=5).status_code == 404
+    deleted = requests.delete(f"{url}/{ids[0]}", headers=headers, timeout=5).json()
+    assert set(deleted["deleted_record_ids"]) == set(ids[:2])
+    february = requests.get(url, params={"period": "2025-02"}, headers=headers, timeout=5).json()
+    assert february["summary"]["complete_sessions"] == february["summary"]["incomplete_sessions"] == 1

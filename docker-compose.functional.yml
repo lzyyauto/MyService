@@ -2,18 +2,12 @@ services:
   web:
     build: .
     environment:
-      APP_NAME: z-collection-system-functional
-      DEBUG: "False"
-      ENVIRONMENT: testing
       ENABLE_PUBLIC_REQUEST_DUMP: "false"
       POSTGRES_USER: functional
       POSTGRES_PASSWORD: functional
       POSTGRES_DB: functional
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
-      LOG_LEVEL: INFO
-      LOG_FORMAT: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-      POSTGRES_DATA_DIR: /var/lib/postgresql/data
       NOTION_TOKEN: ""
       NOTION_SLEEP_DATABASE_ID: ""
       NOTION_WAKE_DATABASE_ID: ""
@@ -28,7 +22,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${FUNCTIONAL_TEST_PORT:-18080}:8000"
+      - "127.0.0.1:${FUNCTIONAL_TEST_PORT:-18080}:8000"
     command: >
       sh -ec "python -m app.db.migration_baseline &&
               alembic upgrade head &&
@@ -50,7 +44,7 @@ services:
       POSTGRES_PASSWORD: functional
       POSTGRES_DB: functional
     ports:
-      - "${FUNCTIONAL_TEST_DB_PORT:-15432}:5432"
+      - "127.0.0.1:${FUNCTIONAL_TEST_DB_PORT:-15432}:5432"
     healthcheck:
       test:
         - CMD-SHELL

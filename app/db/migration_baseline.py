@@ -8,31 +8,15 @@ migration。因此历史 revision 会引用 ``users.id``，但仓库内没有创
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
-from dotenv import load_dotenv
-
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
+from app.core.config import settings
 from app.models.user import User
 
 
-def _database_url() -> str | URL:
-    """与 Alembic 环境保持相同的连接配置优先级。"""
-    database_url = os.getenv("DATABASE_URL")
-    if database_url:
-        return database_url
-
-    return URL.create(
-        "postgresql+psycopg2",
-        username=os.getenv("POSTGRES_USER", "postgres"),
-        password=os.getenv("POSTGRES_PASSWORD", "postgres"),
-        host=os.getenv("POSTGRES_HOST", "localhost"),
-        port=int(os.getenv("POSTGRES_PORT", "5432")),
-        database=os.getenv("POSTGRES_DB", "rest_data"),
-    )
+def _database_url() -> URL:
+    return settings.database_url
 
 
 def ensure_legacy_users_table() -> None:
@@ -45,5 +29,4 @@ def ensure_legacy_users_table() -> None:
 
 
 if __name__ == "__main__":
-    load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
     ensure_legacy_users_table()

@@ -1,6 +1,7 @@
 import { Activity, CalendarCheck2, Flag, Timer } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, getSportDashboard } from "../api";
+import { useMemo, useState } from "react";
+import { getSportDashboard } from "../api";
+import { useDashboard } from "../useDashboard";
 import { CalendarHeatmap, type HeatDatum } from "../components/CalendarHeatmap";
 import { MetricCard } from "../components/MetricCard";
 import { ErrorState, LoadingState } from "../components/PageState";
@@ -9,33 +10,13 @@ import { RangeControls } from "../components/RangeControls";
 import type { Scope, SportDashboard } from "../types";
 import { currentMonth, currentYear, formatDate, formatMinutes, formatTime } from "../utils";
 
-export function SportPage({ token, onDisconnect }: { token: string; onDisconnect: () => void }) {
+export function SportPage({ token, initial, onDisconnect }: { token: string; initial?: SportDashboard; onDisconnect: () => void }) {
   const [scope, setScope] = useState<Scope>("month");
   const [period, setPeriod] = useState(currentMonth());
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<SportDashboard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setData(await getSportDashboard(token, scope, period, page));
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) {
-        setError("当前 API Key 无效或已失效。请点击右上角“更换 API Key”后重新验证。");
-        return;
-      }
-      setError(cause instanceof Error ? cause.message : "未知错误");
-    } finally {
-      setLoading(false);
-    }
-  }, [onDisconnect, page, period, refreshKey, scope, token]);
-
-  useEffect(() => void load(), [load]);
-
+  const { data, loading, error, refresh } = useDashboard(
+    getSportDashboard, token, scope, period, page, initial,
+  );
   const heatData = useMemo<HeatDatum[]>(
     () => data?.heatmap.map((item) => ({
       date: item.date,
@@ -70,7 +51,7 @@ export function SportPage({ token, onDisconnect }: { token: string; onDisconnect
       <RangeControls scope={scope} period={period} onScopeChange={changeScope} onPeriodChange={(value) => { setPeriod(value); setPage(1); }} />
 
       {loading && !data ? <LoadingState /> : error && !data ? (
-        <ErrorState message={error} onRetry={() => setRefreshKey((value) => value + 1)} />
+        <ErrorState message={error} onRetry={refresh} />
       ) : data ? (
         <>
           <section className="metrics-grid" aria-label="运动概览">

@@ -2,11 +2,9 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import HTTPAuthorizationCredentials
-from fastapi.security import HTTPBearer
 from fastapi.security import HTTPBearer as HTTPBearerSecurity
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.db.session import get_db
 from app.models.user import User
 
@@ -23,7 +21,7 @@ class HTTPBearer(HTTPBearerSecurity):
 security = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(
+def get_current_user(
         credentials: Optional[HTTPAuthorizationCredentials] = Security(security),
         db: Session = Depends(get_db)) -> User:
     """
@@ -46,8 +44,3 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
-
-
-# 为了向后兼容，保留旧函数但使用新的实现
-async def verify_token(current_user: User = Depends(get_current_user)) -> User:
-    return current_user

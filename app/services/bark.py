@@ -1,6 +1,11 @@
+import logging
+from urllib.parse import quote
 from typing import Optional
 
-import aiohttp
+import httpx
+
+# HTTPX 的 INFO 请求日志会包含设备令牌与消息。
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class BarkService:
@@ -56,7 +61,7 @@ class BarkService:
             raise ValueError("device_key is required")
 
         # 构建请求 URL
-        url = f"{self.base_url}/{device_key}/{title}/{content}"
+        endpoint = self.base_url + "/" + "/".join(quote(part, safe="") for part in (device_key, title, content))
 
         # 构建查询参数
         params = {
@@ -77,11 +82,11 @@ class BarkService:
             params["badge"] = str(badge)
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(url, params=params) as response:
-                    return response.status == 200
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(endpoint, params=params)
+                return response.status_code == 200
         except Exception as e:
-            print(f"Bark 通知发送失败: {str(e)}")
+            logging.warning("Bark 通知失败：%s", type(e).__name__)
             return False
 
     async def send_rest_notification(self,
@@ -110,65 +115,3 @@ class BarkService:
                                             level="timeSensitive",
                                             sound="bell",
                                             group="rest_records")
-
-    async def send_task_notification(  # pragma: no cover - 已废弃兼容代码
-            self, device_key: str, task_name: str, status: int,
-            priority: int) -> bool:
-        """
-        已废弃：原 GTD 通知能力，仅为历史代码兼容保留。
-
-        Args:
-            device_key: 设备 key
-            task_name: 任务名称
-            status: 任务状态
-            priority: 任务优先级
-
-        Returns:
-            发送是否成功
-        """
-        status_map = {0: "待办", 1: "进行中", 2: "已完成", 3: "已取消"}
-
-        title = f"任务状态更新：{status_map[status]}"
-        content = f"任务：{task_name}\n优先级：{priority}"
-
-        return await self.send_notification(
-            title=title,
-            content=content,
-            device_key=device_key,
-            level="active" if priority >= 8 else "timeSensitive",
-            sound="bell",
-            group="gtd_tasks")
-
-    async def send_video_process_complete_notification(  # pragma: no cover - 已废弃兼容代码
-        self,
-        device_key: str,
-        task_id: str,
-        video_summary: Optional[str] = None
-    ) -> bool:
-        """
-        已废弃：原视频处理通知能力，仅为历史代码兼容保留。
-
-        Args:
-            device_key: 设备 key
-            task_id: 任务ID
-            video_summary: 视频AI总结（可选）
-
-        Returns:
-            发送是否成功
-        """
-        title = "🎬 视频处理完成"
-        content = f"任务ID: {task_id}\n\n视频已处理完成，可查看AI总结"
-
-        # 如果有总结，添加到内容中
-        if video_summary:
-            # 截取前100个字符作为预览
-            preview = video_summary[:100] + "..." if len(video_summary) > 100 else video_summary
-            content += f"\n\n总结预览：\n{preview}"
-
-        return await self.send_notification(
-            title=title,
-            content=content,
-            device_key=device_key,
-            level="timeSensitive",
-            sound="bell",
-            group="video_process")

@@ -2,13 +2,7 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 from alembic import context
-import os
-from pathlib import Path
-from dotenv import load_dotenv
 from app.db.migration_baseline import _database_url
-
-# 与采集 CLI 一样，开发环境读取项目 .env；容器已有环境变量始终优先。
-load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -29,6 +23,16 @@ from app.db.base_class import Base
 import app.models  # noqa: F401
 
 target_metadata = Base.metadata
+
+
+def include_object(obj, name, type_, reflected, compare_to):
+    """只管理当前模型，避免自动生成删除退役表及其索引的操作。"""
+    table = obj if type_ == "table" else getattr(obj, "table", None)
+    return getattr(table, "name", "") not in {
+        "gtd_tasks", "video_process_tasks",
+        "feishu_sources", "feishu_streams", "feishu_messages",
+        "feishu_runs", "feishu_controls",
+    }
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -51,7 +55,7 @@ def run_migrations_offline() -> None:
     url = get_database_url()
     context.configure(
         url=url,
-        target_metadata=target_metadata,
+        target_metadata=target_metadata, include_object=include_object,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -79,7 +83,7 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection, target_metadata=target_metadata, include_object=include_object
         )
 
         with context.begin_transaction():

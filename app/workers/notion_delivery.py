@@ -43,6 +43,9 @@ def _claim_delivery(db: Session) -> NotionDelivery | None:
         return None
     delivery.status = NotionDelivery.STATUS_PROCESSING
     delivery.locked_until = now + settings.NOTION_DELIVERY_LEASE_SECONDS
+    # 在提交前固定租约和载荷，避免 ORM 过期后重新读取其他消费者的租约。
+    db.flush()
+    db.expunge(delivery)
     db.commit()
     return delivery
 
@@ -57,54 +60,57 @@ async def deliver_one() -> bool:
         delivery = _claim_delivery(db)
         if delivery is None:
             return False
-
-        from app.services.bark import BarkService
-        from app.services.notion import NotionService
-
-        error_text: str | None = None
-        page_id: str | None = None
-        try:
-            page_id = await NotionService(settings.NOTION_TOKEN).create_page_from_payload(
-                delivery.notion_payload
-            )
-            if not page_id:
-                error_text = "Notion 未返回页面 ID"
-        except Exception as error:  # 客户端异常同样计入一次明确的投递失败。
-            error_text = str(error)
-
-        delivery = db.get(NotionDelivery, delivery.id)
-        assert delivery is not None
-        delivery.attempt_count += 1
-        delivery.locked_until = None
-        if page_id:
-            delivery.status = NotionDelivery.STATUS_SUCCEEDED
-            delivery.notion_page_id = page_id
-            delivery.last_error = None
-            db.commit()
-            return True
-
-        delivery.last_error = (error_text or "未知 Notion 投递错误")[:1000]
-        if delivery.attempt_count >= MAX_ATTEMPTS:
-            delivery.status = NotionDelivery.STATUS_FAILED
-            db.commit()
-            logger.error("Notion 投递最终失败：delivery_id=%s", delivery.id)
-            if settings.BARK_DEFAULT_DEVICE_KEY:
-                await BarkService(
-                    base_url=settings.BARK_BASE_URL,
-                    default_device_key=settings.BARK_DEFAULT_DEVICE_KEY,
-                ).send_notification(
-                    title="Notion 同步失败",
-                    content=f"投递任务 {delivery.id} 重试 {MAX_ATTEMPTS} 次后失败",
-                    group="notion_deliveries",
-                )
-            return True
-
-        delivery.status = NotionDelivery.STATUS_PENDING
-        delivery.next_attempt_at = _now() + settings.NOTION_DELIVERY_RETRY_DELAY_SECONDS
-        db.commit()
-        return True
     finally:
         db.close()
+
+    from app.services.bark import BarkService
+    from app.services.notion import NotionService
+
+    error_text = "Notion 未返回页面 ID"
+    try:
+        page_id = await NotionService(settings.NOTION_TOKEN).create_page_from_payload(
+            delivery.notion_payload
+        )
+    except Exception as error:
+        page_id = None
+        error_text = type(error).__name__
+
+    # 外部请求期间不占用数据库连接。重获行锁后只回写仍属于本次领取的任务。
+    db = SessionLocal()
+    try:
+        current = db.get(NotionDelivery, delivery.id, with_for_update=True)
+        if (current is None or current.status != NotionDelivery.STATUS_PROCESSING
+                or current.locked_until != delivery.locked_until):
+            logger.warning("租约已变更，请核对外部投递：delivery_id=%s", delivery.id)
+            return True
+        current.attempt_count += 1
+        current.locked_until = None
+        current.last_error = None if page_id else error_text
+        failed = not page_id and current.attempt_count >= MAX_ATTEMPTS
+        if page_id:
+            current.status = NotionDelivery.STATUS_SUCCEEDED
+            current.notion_page_id = page_id
+        elif failed:
+            current.status = NotionDelivery.STATUS_FAILED
+        else:
+            current.status = NotionDelivery.STATUS_PENDING
+            current.next_attempt_at = _now() + settings.NOTION_DELIVERY_RETRY_DELAY_SECONDS
+        db.commit()
+    finally:
+        db.close()
+
+    if failed:
+        logger.error("Notion 投递最终失败：delivery_id=%s", delivery.id)
+        if settings.BARK_DEFAULT_DEVICE_KEY:
+            await BarkService(
+                base_url=settings.BARK_BASE_URL,
+                default_device_key=settings.BARK_DEFAULT_DEVICE_KEY,
+            ).send_notification(
+                title="Notion 同步失败",
+                content=f"投递任务 {delivery.id} 尝试 {MAX_ATTEMPTS} 次后失败",
+                group="notion_deliveries",
+            )
+    return True
 
 
 async def run_worker() -> None:

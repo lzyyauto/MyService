@@ -69,3 +69,5 @@ frontend/dist/
 #AI
 .claude/
 config/prompts/
+*.tsbuildinfo
+*.env

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
+from sqlalchemy.orm import Session
+
 from app.models.rest_record import RestRecord
 
 
@@ -62,10 +64,15 @@ class SleepSession:
 def pair_rest_events(records: Iterable[RestRecord]) -> list[SleepSession]:
     """按时间配对事件；重复入睡会让较早的一条成为不完整会话。"""
 
+    return pair_ordered_events(sorted(records, key=lambda item: item.rest_time))
+
+
+def pair_ordered_events(records: Iterable[RestRecord]) -> list[SleepSession]:
+    """查询已按时间排序，无需再复制并排序整段历史。"""
     sessions: list[SleepSession] = []
     pending_sleep: RestRecord | None = None
 
-    for record in sorted(records, key=lambda item: item.rest_time):
+    for record in records:
         if record.rest_type == RestRecord.REST_TYPE_SLEEP:
             if pending_sleep is not None:
                 sessions.append(SleepSession(sleep=pending_sleep, wake=None))
@@ -117,3 +124,24 @@ def session_payload(session: SleepSession) -> dict:
         "city": city,
         "wifi_name": wifi_name,
     }
+
+
+def query_sessions(db: Session, user_id: str, start: date | None, end: date | None) -> list[SleepSession]:
+    """前后多查一天，避免把跨界入睡、起床误判为孤立事件。"""
+    filters = [RestRecord.user_id == user_id]
+    if start and end:
+        lower = int(datetime.combine(start, datetime.min.time(), CN_TIMEZONE).timestamp())
+        upper = int(datetime.combine(end, datetime.min.time(), CN_TIMEZONE).timestamp())
+        filters.extend((RestRecord.rest_time >= lower - MAX_SESSION_SECONDS,
+                        RestRecord.rest_time < upper + 2 * MAX_SESSION_SECONDS))
+    records = (
+        db.query(RestRecord.id, RestRecord.rest_type, RestRecord.rest_time,
+                 RestRecord.city, RestRecord.wifi_name)
+        .filter(*filters)
+        .order_by(RestRecord.rest_time, RestRecord.id)
+        .yield_per(512)
+    )
+    sessions = pair_ordered_events(records)
+    if start and end:
+        return [s for s in sessions if start <= s.sleep_date <= end]
+    return sessions

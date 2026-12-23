@@ -10,11 +10,16 @@ COMPOSE_PROJECT_NAME="z-collection-functional-$$"
 
 cd "$ROOT_DIR"
 
+# 统一收纳测试生成物，避免在源码和根目录散落缓存。
+mkdir -p .cache
+export COVERAGE_FILE="${COVERAGE_FILE:-$ROOT_DIR/.cache/.coverage}"
+export PYTHONDONTWRITEBYTECODE=1
+
 run_unit_tests() {
   echo "==> 同步锁定依赖"
   uv sync --locked
   echo "==> 执行 Python 编译检查"
-  uv run python -m compileall -q app tests scripts
+  uv run python -X pycache_prefix="$ROOT_DIR/.cache/pyc" -m compileall -q app alembic tests scripts
   local migration_head_count
   migration_head_count="$(uv run alembic heads | sed '/^[[:space:]]*$/d' | wc -l | tr -d ' ')"
   if [[ "$migration_head_count" -ne 1 ]]; then
@@ -26,21 +31,9 @@ run_unit_tests() {
   fi
   echo "==> 执行单元测试"
   uv run pytest tests/unit -m "not functional" \
-    --cov=app.api.v1.endpoints.rest_records \
-    --cov=app.api.v1.endpoints.notion_ingest \
-    --cov=app.api.v1.endpoints.public_request_dump \
-    --cov=app.api.v1.endpoints.zube \
-    --cov=app.core.security \
-    --cov=app.services.inspiration \
-    --cov=app.services.feishu \
-    --cov=app.services.notion \
-    --cov=app.services.notion_ingest \
-    --cov=app.services.zube \
-    --cov=app.services.zube_board \
-    --cov=app.services.bark \
-    --cov=app.workers.notion_delivery \
+    --cov=app \
     --cov-report=term-missing \
-    --cov-fail-under=75
+    --cov-fail-under=95
 }
 
 cleanup_functional_stack() {
@@ -78,6 +71,8 @@ run_functional_tests() {
 
   echo "==> 执行真实 HTTP 与跨组件功能测试"
   uv run pytest tests/functional -m functional -o addopts=
+  echo "==> 核对一次性数据库与当前模型的迁移差异"
+  docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.functional.yml exec -T web alembic check
 }
 
 case "$MODE" in

@@ -1,6 +1,7 @@
 import { AlarmClock, Clock3, Crown, MapPin, MoonStar, TriangleAlert, Trash2, TrendingUp } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, deleteSleepSession, getSleepDashboard } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { deleteSleepSession, getSleepDashboard } from "../api";
+import { useDashboard } from "../useDashboard";
 import { CalendarHeatmap, type HeatDatum } from "../components/CalendarHeatmap";
 import { ErrorState, LoadingState } from "../components/PageState";
 import { MetricCard } from "../components/MetricCard";
@@ -11,38 +12,21 @@ import { currentMonth, currentYear, formatDate, formatHours, formatTime } from "
 
 interface SleepPageProps {
   token: string;
+  initial?: SleepDashboard;
   onDisconnect: () => void;
 }
 
-export function SleepPage({ token, onDisconnect }: SleepPageProps) {
+export function SleepPage({ token, initial, onDisconnect }: SleepPageProps) {
   const [scope, setScope] = useState<Scope>("month");
   const [period, setPeriod] = useState(currentMonth());
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<SleepDashboard | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const { data, loading, error, setError, refresh } = useDashboard(
+    getSleepDashboard, token, scope, period, page, initial,
+  );
   const [deleting, setDeleting] = useState<SleepSession | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setData(await getSleepDashboard(token, scope, period, page));
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) {
-        setError("当前 API Key 无效或已失效。请点击右上角“更换 API Key”后重新验证。");
-        return;
-      }
-      setError(cause instanceof Error ? cause.message : "未知错误");
-    } finally {
-      setLoading(false);
-    }
-  }, [onDisconnect, page, period, refreshKey, scope, token]);
-
-  useEffect(() => void load(), [load]);
   useEffect(() => {
     if (!deleting) return;
     confirmButtonRef.current?.focus();
@@ -65,7 +49,8 @@ export function SleepPage({ token, onDisconnect }: SleepPageProps) {
     try {
       await deleteSleepSession(token, deleting.anchor_record_id);
       setDeleting(null);
-      setRefreshKey((value) => value + 1);
+      if (data?.records.length === 1 && page > 1) setPage(page - 1);
+      else refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "删除失败");
       setDeleting(null);
@@ -125,7 +110,7 @@ export function SleepPage({ token, onDisconnect }: SleepPageProps) {
       />
 
       {loading && !data ? <LoadingState /> : error && !data ? (
-        <ErrorState message={error} onRetry={() => setRefreshKey((value) => value + 1)} />
+        <ErrorState message={error} onRetry={refresh} />
       ) : data ? (
         <>
           {error && <div className="inline-error" role="alert">{error}</div>}

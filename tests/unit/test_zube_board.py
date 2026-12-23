@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -251,3 +252,63 @@ def test_board_endpoint_keeps_last_image_when_json_becomes_invalid(
 
     assert second.status_code == 200
     assert second.content == first.content
+
+
+def test_null_title_and_blank_paragraphs_preserve_layout():
+    content = parse_board_content(b'{"title":null,"messages":["first\\n\\nlast"]}')
+    assert content.title == zube_board.DEFAULT_TITLE
+    assert zube_board._wrap_text(None, "\n", None, 10) == ["", ""]
+    with Image.open(io.BytesIO(render_board(content))) as image:
+        assert image.size == (240, 240)
+
+
+def test_font_selection_and_fallback_without_system_fonts(monkeypatch, tmp_path):
+    path = tmp_path / "test.ttf"
+    monkeypatch.setattr(zube_board, "_FONT_CANDIDATES", ())
+    fallback = object()
+    monkeypatch.setattr(zube_board.ImageFont, "load_default", lambda: fallback)
+    assert zube_board._load_font(str(path), 18) is fallback
+
+    path.touch()
+    font = object()
+    load = MagicMock(side_effect=[font, OSError("broken font")])
+    monkeypatch.setattr(zube_board.ImageFont, "truetype", load)
+    assert zube_board._load_font(str(path), 18) is font
+    load.assert_called_once_with(str(path), 18)
+    assert zube_board._load_font(str(path), 18) is fallback
+
+
+def test_text_bounds_without_textlength():
+    class Draw:
+        def textbbox(self, origin, text, font):
+            return (2, 1, 2 + len(text) * 8, 10)
+
+    draw = Draw()
+    assert zube_board._text_width(draw, "", None) == 0
+    assert zube_board._text_width(draw, "AB", None) == 16
+    assert zube_board._truncate_to_width(draw, "ABC", None, 8) == "…"
+    assert zube_board._truncate_to_width(draw, "ABC", None, 16) == "A…"
+
+
+def test_failed_render_preserves_last_good_image_until_retry(tmp_path, monkeypatch):
+    path = tmp_path / "board.json"
+    _write_board(path, {"messages": ["old"]})
+    render = MagicMock(side_effect=[OSError(), b"old-png", OSError(), b"new-png"])
+    monkeypatch.setattr(zube_board, "render_board", render)
+    with pytest.raises(BoardUnavailable):
+        get_board_image(path, now=0)
+    assert get_board_image(path, now=1) == b"old-png"
+    _write_board(path, {"messages": ["new"]})
+    assert get_board_image(path, now=61) == b"old-png"
+    assert get_board_image(path, now=120) == b"old-png"
+    assert get_board_image(path, now=121) == b"new-png"
+    assert render.call_count == 4
+
+
+def test_title_only_replaces_wide_final_character():
+    class Draw:
+        def textlength(self, text, font):
+            return sum(16 if char == "宽" else 8 for char in text)
+
+    assert zube_board._truncate_to_width(Draw(), "AB宽", None, 24) == "AB…"
+    assert zube_board._truncate_to_width(Draw(), "宽", None, 12) == "…"

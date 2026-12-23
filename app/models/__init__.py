@@ -1,10 +1,5 @@
-"""集中注册模型。
+"""集中注册当前业务模型，供启动检查和迁移比对共用。"""
 
-GTD 与视频模型虽已废弃，仍需注册以兼容既有数据库和 Alembic 历史。
-"""
-
-from app.models.gtd_task import GtdTask
-from app.models.feishu import FeishuControl, FeishuMessage, FeishuRun, FeishuSource, FeishuStream
 from app.models.notion_ingest import (
     NotionDatabaseMapping,
     NotionDelivery,
@@ -14,15 +9,8 @@ from app.models.notion_ingest import (
 )
 from app.models.rest_record import RestRecord
 from app.models.user import User
-from app.models.video_process_task import VideoProcessTask
 
 __all__ = [
-    "FeishuControl",
-    "FeishuMessage",
-    "FeishuRun",
-    "FeishuSource",
-    "FeishuStream",
-    "GtdTask",
     "NotionDatabaseMapping",
     "NotionDelivery",
     "NotionIngestEvent",
@@ -30,5 +18,4 @@ __all__ = [
     "RestRecord",
     "SportRecord",
     "User",
-    "VideoProcessTask",
 ]

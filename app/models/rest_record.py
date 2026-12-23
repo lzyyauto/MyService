@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, Float, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Column, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base_class import Base
@@ -9,6 +9,7 @@ from app.db.base_class import Base
 
 class RestRecord(Base):
     __tablename__ = "rest_records"
+    __table_args__ = (Index("ix_rest_user_time_id", "user_id", "rest_time", "id"),)
 
     # 休息类型常量
     REST_TYPE_SLEEP = 0

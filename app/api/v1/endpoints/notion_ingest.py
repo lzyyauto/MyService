@@ -50,7 +50,7 @@ def _mapping_for_user(
     response_model=NotionDatabaseMappingResponse,
     summary="设置 Notion database 的本地业务映射",
 )
-async def upsert_mapping(
+def upsert_mapping(
     mapping_in: NotionDatabaseMappingUpsert,
     database_id: str = Path(..., min_length=1, max_length=200),
     db: Session = Depends(get_db),
@@ -82,7 +82,7 @@ async def upsert_mapping(
     response_model=List[NotionDatabaseMappingResponse],
     summary="列出当前用户的 Notion database 映射",
 )
-async def list_mappings(
+def list_mappings(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> List[NotionDatabaseMapping]:
@@ -100,7 +100,7 @@ async def list_mappings(
     status_code=status.HTTP_202_ACCEPTED,
     summary="接收 Notion 标准页面载荷并异步同步",
 )
-async def ingest_notion_page(
+def ingest_notion_page(
     request_in: NotionIngestRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),

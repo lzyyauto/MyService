@@ -207,12 +207,12 @@ def _board_response(method: str) -> Response:
     summary=_MESSAGE_SUMMARY,
     description=_MESSAGE_DESCRIPTION,
 )
-async def message(key: str, request: Request) -> Response:
+def message(key: str, request: Request) -> Response:
     return _message_response(key, request.method)
 
 
 @router.head("/message/{key}", include_in_schema=False)
-async def message_head(key: str) -> Response:
+def message_head(key: str) -> Response:
     return _message_response(key, "HEAD")
 
 
@@ -226,12 +226,12 @@ async def message_head(key: str) -> Response:
     summary=_IMAGE_SUMMARY,
     description=_IMAGE_DESCRIPTION,
 )
-async def image(name: str, request: Request) -> Response:
+def image(name: str, request: Request) -> Response:
     return _image_response(name, request.method)
 
 
 @router.head("/image/{name}", include_in_schema=False)
-async def image_head(name: str) -> Response:
+def image_head(name: str) -> Response:
     return _image_response(name, "HEAD")
 
 
@@ -245,10 +245,10 @@ async def image_head(name: str) -> Response:
     summary=_BOARD_SUMMARY,
     description=_BOARD_DESCRIPTION,
 )
-async def board(request: Request) -> Response:
+def board(request: Request) -> Response:
     return _board_response(request.method)
 
 
 @router.head("/board", include_in_schema=False)
-async def board_head() -> Response:
+def board_head() -> Response:
     return _board_response("HEAD")

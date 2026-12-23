@@ -1,4 +1,5 @@
 import json
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -6,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints.zube import router as zube_router
 from app.core.config import settings
+from app.services import zube
 from app.services.zube import (
     CommandValidationError,
     ImageNotFound,
@@ -254,6 +256,8 @@ def test_commands_supports_queue_and_skips_invalid_entries(monkeypatch, tmp_path
                 {"rev": 14, "command": invalid},
                 {"rev": 13, "command": _valid_command()},
                 {"rev": 12, "command": _valid_command()},
+                None,
+                {"rev": -1, "command": _valid_command()},
             ]
         },
     )
@@ -276,6 +280,7 @@ def test_commands_supports_queue_and_skips_invalid_entries(monkeypatch, tmp_path
     "content",
     [
         "{broken",
+        "{}",
         "[]",
         json.dumps({"rev": 13}),
         json.dumps({"rev": 13, "command": _valid_command(), "commands": []}),
@@ -359,6 +364,10 @@ def _command_with_request(**overrides) -> dict:
     [
         {**_valid_command(), "type": "update_request_page"},
         {**_valid_command(), "name": ""},
+        {**_valid_command(), "name": 7},
+        _command_with_request(kind=True),
+        _command_with_request(headers=[]),
+        _command_with_request(imageLimit=False),
         {**_valid_command(), "name": "汉" * 8},
         {**_valid_command(), "enabled": "true"},
         {**_valid_command(), "request": []},
@@ -700,3 +709,73 @@ def test_resolve_image_path_rejects_symlink_escape(tmp_path) -> None:
 
     with pytest.raises(ImageNotFound):
         resolve_image_path(directory, "link.gif")
+
+
+@pytest.mark.parametrize("body", [b'{"password":"do-not-log"', b'["do-not-log"]', b'\xff'])
+def test_report_rejects_malformed_body_without_echoing(monkeypatch, tmp_path, body):
+    response = _client(monkeypatch, tmp_path).post("/api/zube/report", content=body)
+    assert response.status_code == 422
+    assert "do-not-log" not in response.text
+    assert not (tmp_path / "devices.json").exists()
+
+
+def test_command_nulls_use_device_defaults():
+    command = validate_command(_command_with_request(headers=None, imageLimit=None))
+    assert command["request"]["headers"] == ""
+    assert command["request"]["imageLimit"] == 10
+
+
+def test_one_sided_integer_bound_rejects_negative_values():
+    with pytest.raises(CommandValidationError, match="不能小于 0"):
+        zube._required_int({"rev": -1}, "rev", 0)
+
+
+def test_sparse_reports_keep_last_known_fields(tmp_path):
+    path = tmp_path / "devices.json"
+    original = zube.record_report(_full_report(), source_ip="192.0.2.1", state_path=path)
+    for update in ({"heartbeat": True}, {"remote": {}}, {}):
+        sparse = {"device_id": DEVICE_ID, **update}
+        result = zube.record_report(sparse, source_ip=None, state_path=path)
+        for key in ("name", "fw", "uptime", "source_ip", "wifi", "rev", "last_command"):
+            assert result[key] == original[key]
+
+
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_failed_replace_preserves_prior_state_and_original_error(tmp_path, monkeypatch, cleanup_fails):
+    path = tmp_path / "state.json"
+    path.write_text('{"devices":{}}')
+    with monkeypatch.context() as m:
+        m.setattr(zube.os, "replace", MagicMock(side_effect=OSError("disk full")))
+        if cleanup_fails:
+            m.setattr(zube.os, "unlink", MagicMock(side_effect=OSError("cleanup failed")))
+        with pytest.raises(OSError, match="disk full"):
+            zube.record_report(_full_report(), source_ip=None, state_path=path)
+    assert path.read_text() == '{"devices":{}}'
+    assert bool(list(tmp_path.glob("*.tmp"))) == cleanup_fails
+
+
+def test_chmod_failure_does_not_discard_saved_state(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(zube.os, "chmod", MagicMock(side_effect=PermissionError()))
+    device = zube.record_report(_full_report(), source_ip=None, state_path=path)
+    assert zube.load_state(path)["devices"][DEVICE_ID] == device
+
+
+def test_invalid_state_survives_failed_backup(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "state.json"
+    move = MagicMock(side_effect=PermissionError())
+    monkeypatch.setattr(zube.os, "replace", move)
+    zube._backup_corrupt_file(path)
+    move.assert_not_called()
+    path.write_text('{"devices":[]}')
+    assert zube.load_state(path) == {"devices": {}}
+    assert "无法备份" in caplog.text
+    assert path.read_text() == '{"devices":[]}'
+
+
+def test_image_becomes_unreadable_after_lookup(tmp_path, monkeypatch):
+    _write_image(tmp_path)
+    monkeypatch.setattr(zube.Path, "read_bytes", MagicMock(side_effect=PermissionError()))
+    response = _client(monkeypatch, tmp_path).get("/api/zube/image/rem-preview.gif")
+    assert response.status_code == 503
+    assert str(tmp_path) not in response.text

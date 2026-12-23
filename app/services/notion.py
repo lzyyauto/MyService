@@ -1,10 +1,20 @@
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Union
+import asyncio
+import logging
+from functools import lru_cache
+from datetime import datetime
+from typing import Any, Dict, Optional, Union
 
 from notion_client import Client
 
 from app.models.rest_record import RestRecord
 from app.schemas.rest_record import RestRecord as RestRecordSchema
+from app.services.rest_sessions import CN_TIMEZONE
+
+
+@lru_cache(maxsize=1)
+def _client(token: str) -> Client:
+    """每个进程复用同步客户端的 HTTP 连接池。"""
+    return Client(auth=token, timeout_ms=30_000)
 
 
 class NotionService:
@@ -16,7 +26,7 @@ class NotionService:
         Args:
             token: Notion API token
         """
-        self.client = Client(auth=token)
+        self.client = _client(token)
 
     async def create_page(
             self,
@@ -72,19 +82,18 @@ class NotionService:
                     }]
                 }
 
-            response = self.client.pages.create(**page_data)
-            return response.get('id')
-        except Exception as e:
-            print(f"Notion 数据同步失败: {str(e)}")
+            return await self.create_page_from_payload(page_data)
+        except Exception as error:
+            logging.warning("Notion 属性转换失败：%s", type(error).__name__)
             return None
 
     async def create_page_from_payload(self, payload: Dict[str, Any]) -> Optional[str]:
         """转发已校验并持久化的 Notion 页面创建载荷。"""
         try:
-            response = self.client.pages.create(**payload)
+            response = await asyncio.to_thread(self.client.pages.create, **payload)
             return response.get("id")
         except Exception as error:
-            print(f"Notion 数据同步失败: {str(error)}")
+            logging.warning("Notion 请求失败：%s", type(error).__name__)
             return None
 
     def _format_property(self, prop_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -142,34 +151,19 @@ class NotionService:
         else:
             record_dict = record
 
-        # 如果 record_dict 里没有 rest_time，则直接使用当前时间戳
+        # ORM 使用 Unix 秒，响应模型使用带时区的 datetime。按同一北京时间生成日期与月份。
         if "rest_time" not in record_dict:
-            record_dict["rest_time"] = int(datetime.now().timestamp())
-
-        # rest_time = datetime.fromtimestamp(
-        #     record_dict["rest_time"]).isoformat()
-        # rest_date = datetime.fromtimestamp(
-        #     record_dict["rest_time"]).strftime("%Y-%m-%d")
-
-        rest_time = datetime.fromtimestamp(
-            record_dict["rest_time"],
-            tz=timezone(timedelta(hours=8))).isoformat()
-        rest_date = datetime.fromtimestamp(
-            record_dict["rest_time"],
-            tz=timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
-
-        # 构建属性数据（去掉 Notion 数据库中不存在的字段，比如"类型"）
+            local_time = datetime.now(CN_TIMEZONE)
+        else:
+            value = record_dict["rest_time"]
+            local_time = (value.astimezone(CN_TIMEZONE) if isinstance(value, datetime)
+                          else datetime.fromtimestamp(value, tz=CN_TIMEZONE))
+        month = record_dict.get("month_str") or local_time.strftime("%m月")
         properties = {
-            "月份": {
-                "type":
-                "title",
-                "value":
-                record_dict.get("month_str") or datetime.fromtimestamp(
-                    record_dict["rest_time"]).strftime("%m月")
-            },
+            "月份": {"type": "title", "value": month},
             "日期": {
                 "type": "date",
-                "value": rest_date
+                "value": local_time.date().isoformat()
             },
             "城市": {
                 "type": "text",
@@ -185,7 +179,7 @@ class NotionService:
             },
             "记录时间": {
                 "type": "date",
-                "value": rest_time
+                "value": local_time.isoformat(timespec="seconds")
             },
             "WiFi": {
                 "type": "text",
@@ -197,60 +191,4 @@ class NotionService:
             database_id=database_id,
             properties=properties,
             title_property="月份",
-            title_content=record_dict.get("month_str"))
-
-    async def add_gtd_task(  # pragma: no cover - 已废弃兼容代码
-            self, database_id: str,
-            task: Dict[str, Any]) -> Optional[str]:
-        """
-        已废弃：原 GTD 同步能力，仅为历史代码兼容保留。
-        
-        Args:
-            database_id: 数据库 ID
-            task: 任务数据
-            
-        Returns:
-            Notion 页面 ID，如果失败返回 None
-        """
-        # 转换时间戳为 ISO 格式
-        start_time = datetime.fromtimestamp(task['start_time']).isoformat()
-        end_time = datetime.fromtimestamp(task['end_time']).isoformat()
-
-        # 构建属性数据
-        properties = {
-            "名称": {
-                "type": "title",
-                "value": task['name']
-            },
-            "状态": {
-                "type": "select",
-                "value": {
-                    0: "待办",
-                    1: "进行中",
-                    2: "已完成",
-                    3: "已取消"
-                }[task['status']]
-            },
-            "优先级": {
-                "type": "number",
-                "value": task['priority']
-            },
-            "分类": {
-                "type": "select",
-                "value": task['category']
-            },
-            "开始时间": {
-                "type": "date",
-                "value": start_time
-            },
-            "结束时间": {
-                "type": "date",
-                "value": end_time
-            }
-        }
-
-        return await self.create_page(
-            database_id=database_id,
-            properties=properties,
-            title_property="名称",
-            title_content=task["name"])
+            title_content=month)

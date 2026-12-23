@@ -12,7 +12,7 @@ from app.services.rest_sessions import CN_TIMEZONE
 
 def query_returning(records):
     query = MagicMock()
-    query.filter.return_value.order_by.return_value.all.return_value = records
+    query.filter.return_value.order_by.return_value.yield_per.return_value = records
     return query
 
 
@@ -194,7 +194,8 @@ async def test_notion_sync_succeeds_without_retry(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_notion_sync_retries_then_sends_bark(monkeypatch) -> None:
+@pytest.mark.parametrize("device", [None, "device"])
+async def test_notion_sync_retries_then_optionally_sends_bark(monkeypatch, device) -> None:
     from app.core.config import settings
     from app.services import bark, notion
 
@@ -213,17 +214,16 @@ async def test_notion_sync_retries_then_sends_bark(monkeypatch) -> None:
     monkeypatch.setattr(rest_records.asyncio, "sleep", AsyncMock())
     monkeypatch.setattr(settings, "NOTION_TOKEN", "token")
     monkeypatch.setattr(settings, "NOTION_WAKE_DATABASE_ID", "wake-db")
-    monkeypatch.setattr(settings, "BARK_DEFAULT_DEVICE_KEY", "device")
+    monkeypatch.setattr(settings, "BARK_DEFAULT_DEVICE_KEY", device)
 
     await rest_records.sync_rest_record_to_notion(SimpleNamespace(id="record-1"), 1)
 
     assert add_rest_record.await_count == 3
     assert rest_records.asyncio.sleep.await_count == 2
-    send_notification.assert_awaited_once()
+    assert send_notification.await_count == (1 if device else 0)
 
 
-@pytest.mark.asyncio
-async def test_annual_table_pairs_sleep_and_wake() -> None:
+def test_annual_table_pairs_sleep_and_wake() -> None:
     sleep = SimpleNamespace(
         rest_type=0,
         rest_time=1_704_207_600,
@@ -239,7 +239,7 @@ async def test_annual_table_pairs_sleep_and_wake() -> None:
     db = MagicMock()
     db.query.return_value = query_returning([sleep, wake])
 
-    result = await rest_records.get_annual_summary_table(
+    result = rest_records.get_annual_summary_table(
         year=2024,
         db=db,
         current_user=SimpleNamespace(id="user-1"),
@@ -250,8 +250,7 @@ async def test_annual_table_pairs_sleep_and_wake() -> None:
     assert result["records"][0]["city"] == "上海"
 
 
-@pytest.mark.asyncio
-async def test_annual_summary_reports_core_metrics() -> None:
+def test_annual_summary_reports_core_metrics() -> None:
     sleep = SimpleNamespace(
         rest_type=0,
         rest_time=1_704_207_600,
@@ -267,7 +266,7 @@ async def test_annual_summary_reports_core_metrics() -> None:
     db = MagicMock()
     db.query.return_value = query_returning([sleep, wake])
 
-    result = await rest_records.get_annual_summary(
+    result = rest_records.get_annual_summary(
         year=2024,
         db=db,
         current_user=SimpleNamespace(id="user-1"),
@@ -279,15 +278,14 @@ async def test_annual_summary_reports_core_metrics() -> None:
     assert result["monthly_trends"][0]["record_count"] == 1
 
 
-@pytest.mark.asyncio
-async def test_annual_summary_excludes_single_sided_events_from_metrics() -> None:
+def test_annual_summary_excludes_single_sided_events_from_metrics() -> None:
     sleep = SimpleNamespace(rest_type=0, rest_time=1_704_207_600, city="上海", wifi_name="Home")
     wake = SimpleNamespace(rest_type=1, rest_time=1_704_236_400, city="上海", wifi_name="Home")
     orphan_wake = SimpleNamespace(rest_type=1, rest_time=1_704_322_800, city="北京", wifi_name="Elsewhere")
     db = MagicMock()
     db.query.return_value = query_returning([sleep, wake, orphan_wake])
 
-    result = await rest_records.get_annual_summary(
+    result = rest_records.get_annual_summary(
         year=2024,
         db=db,
         current_user=SimpleNamespace(id="user-1"),
@@ -296,3 +294,32 @@ async def test_annual_summary_excludes_single_sided_events_from_metrics() -> Non
     assert result["overview"]["total_days_logged"] == 1
     assert result["overview"]["avg_duration_hrs"] == 8.0
     assert result["overview"]["distinct_cities_count"] == 1
+
+
+def test_clock_uses_beijing_time():
+    assert rest_records._current_cn_time().tzinfo == CN_TIMEZONE
+
+
+async def test_sync_without_target_never_constructs_client(monkeypatch):
+    from app.core.config import settings
+
+    factory = MagicMock()
+    monkeypatch.setattr(settings, "NOTION_TOKEN", "unit")
+    monkeypatch.setattr(settings, "NOTION_WAKE_DATABASE_ID", None)
+    monkeypatch.setattr("app.services.notion.NotionService", factory)
+    await rest_records.sync_rest_record_to_notion(SimpleNamespace(), 1)
+    factory.assert_not_called()
+
+
+async def test_schedule_ready_sync_runs_once_in_background(monkeypatch):
+    import asyncio
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "NOTION_TOKEN", "unit")
+    monkeypatch.setattr(settings, "NOTION_WAKE_DATABASE_ID", "wake")
+    sync = AsyncMock()
+    monkeypatch.setattr(rest_records, "sync_rest_record_to_notion", sync)
+    record = SimpleNamespace()
+    rest_records.schedule_rest_record_sync(record, 1)
+    await asyncio.sleep(0)
+    sync.assert_awaited_once_with(record, 1)

@@ -163,12 +163,11 @@ def _truncate_to_width(
         return text
     if _text_width(draw, ellipsis, font) >= max_width:
         return ellipsis
-    result = ""
-    for char in text:
-        if _text_width(draw, result + char + ellipsis, font) > max_width:
-            break
-        result += char
-    return result + ellipsis
+    # 原文已超宽，至少省略最后一个字符，无需再测整段原文加省略号。
+    for end in range(1, len(text)):
+        if _text_width(draw, text[:end] + ellipsis, font) > max_width:
+            return text[:end - 1] + ellipsis
+    return text[:-1] + ellipsis
 
 
 def _wrap_text(
