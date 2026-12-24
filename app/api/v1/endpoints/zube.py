@@ -1,6 +1,7 @@
 """Zube 设备公开上报与下发接口，不要求鉴权。"""
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -15,17 +16,22 @@ from app.schemas.zube import (
 )
 from app.services.zube import (
     MAX_COMMAND_BODY_BYTES,
+    MAX_POLL_RESPONSE_BYTES,
     MAX_REPORT_BODY_BYTES,
     ImageAssetError,
     ImageNotFound,
     MessageKeyNotFound,
     MessageTableError,
+    device_state_file,
+    load_device_state,
     load_message,
     load_named_image,
     normalize_message,
     record_report,
     select_command,
 )
+
+logger = logging.getLogger(__name__)
 from app.services.zube_board import BoardUnavailable, get_board_image
 
 router = APIRouter()
@@ -73,18 +79,19 @@ async def report_device(request: Request) -> ZubeReportResponse:
     record_report(
         payload,
         source_ip=source_ip,
-        state_path=Path(settings.ZUBE_STATE_PATH),
+        state_dir=Path(settings.ZUBE_STATE_PATH),
     )
     return ZubeReportResponse()
 
 
 @router.post(
     "/commands",
-    summary="返回 Zube 设备待处理的下发指令",
+    summary="返回 Zube 设备待处理的下发指令批次",
     description=(
-        "公开接口，不要求鉴权。读取 ZUBE_COMMAND_PATH 指向的 JSON 文件，"
-        "只返回 rev 大于设备已处理版本的最小 rev 指令；没有指令时返回 command=null。"
-        "指令文件异常时只记录服务端日志，对外仍返回 200 和空指令。"
+        "公开接口，不要求鉴权。读取 ZUBE_COMMAND_PATH 指向的 JSON 数组，"
+        "按 device_id 定向（不指定则面向所有设备）返回 rev 大于设备已处理版本的最小 rev 批次，"
+        "统一以 commands 数组返回；容量已满的新增批次会被跳过。"
+        "没有指令或指令文件异常时返回 200 和空指令。"
     ),
 )
 async def poll_commands(request: Request) -> dict[str, Any]:
@@ -94,14 +101,23 @@ async def poll_commands(request: Request) -> dict[str, Any]:
     except ValidationError as error:
         raise HTTPException(status_code=422, detail=_validation_detail(error))
 
+    state_dir = Path(settings.ZUBE_STATE_PATH)
+    device = load_device_state(device_state_file(state_dir, command_request.device_id))
     selected = select_command(
         Path(settings.ZUBE_COMMAND_PATH),
+        command_request.device_id,
         command_request.rev,
+        device,
     )
     if selected is None:
         return {"ok": True, "command": None}
-    rev, command = selected
-    return {"ok": True, "rev": rev, "command": command}
+    rev, commands = selected
+    response = {"ok": True, "rev": rev, "commands": commands}
+    encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > MAX_POLL_RESPONSE_BYTES:
+        logger.error("Zube 下发响应超过 %s 字节，本次返回空指令（device=%s）", MAX_POLL_RESPONSE_BYTES, command_request.device_id)
+        return {"ok": True, "command": None}
+    return response
 
 
 _NO_STORE = {"Cache-Control": "no-store"}

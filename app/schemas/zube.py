@@ -45,6 +45,13 @@ class ZubeRemote(BaseModel):
 
     rev: Optional[StrictInt] = Field(default=None, ge=0)
     last_command: Optional[ZubeLastCommand] = None
+    pages: Optional[StrictInt] = Field(default=None, ge=0)
+    max_pages: Optional[StrictInt] = Field(default=None, ge=0)
+    total_pages: Optional[StrictInt] = Field(default=None, ge=0)
+    max_total_pages: Optional[StrictInt] = Field(default=None, ge=0)
+    full: Optional[bool] = None
+    can_add: Optional[bool] = None
+    full_reason: Optional[str] = None
 
 
 class ZubePage(BaseModel):
@@ -54,6 +61,7 @@ class ZubePage(BaseModel):
     type: Literal["status", "weather", "image", "request"]
     enabled: bool
     name: str
+    tag: StrictInt = Field(default=0, ge=0, le=255)
 
 
 class ZubeReportRequest(BaseModel):

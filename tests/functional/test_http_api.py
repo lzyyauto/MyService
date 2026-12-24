@@ -110,7 +110,7 @@ def test_zube_public_endpoints_work_without_authentication(
     assert commands.status_code == 200, commands.text
     payload = commands.json()
     assert payload["ok"] is True
-    assert "command" in payload
+    assert "command" in payload or "commands" in payload
 
     invalid = requests.post(
         f"{base_url}/api/zube/report",

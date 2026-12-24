@@ -37,7 +37,7 @@ services:
       NOTION_SLEEP_DATABASE_ID: ${NOTION_SLEEP_DATABASE_ID:-}
       NOTION_WAKE_DATABASE_ID: ${NOTION_WAKE_DATABASE_ID:-}
       ENABLE_PUBLIC_REQUEST_DUMP: ${ENABLE_PUBLIC_REQUEST_DUMP:-false}
-      ZUBE_STATE_PATH: ${ZUBE_STATE_PATH:-data/zube/devices.json}
+      ZUBE_STATE_PATH: ${ZUBE_STATE_PATH:-data/zube}
       ZUBE_COMMAND_PATH: ${ZUBE_COMMAND_PATH:-data/zube/commands.json}
       ZUBE_MESSAGE_PATH: ${ZUBE_MESSAGE_PATH:-data/zube/messages.json}
       ZUBE_IMAGE_DIR: ${ZUBE_IMAGE_DIR:-data/images}

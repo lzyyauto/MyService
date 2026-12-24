@@ -1,8 +1,8 @@
 """Zube 设备状态文件和指令文件的读写与校验。
 
 当前阶段只使用本地 JSON 文件：
-- 设备状态文件由上报接口读写，按 device_id 保存最后一次完整上报和心跳信息；
-- 指令文件由人工维护，下发接口每次请求重新读取，按 rev 选择一条指令。
+- 状态目录由上报接口读写，每台设备保存为独立的 device_<device_id>.json；
+- 指令文件由人工维护，下发接口每次请求重新读取，按 device_id 与 rev 选择一批指令。
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import os
 import re
 import tempfile
 import threading
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,8 +22,13 @@ logger = logging.getLogger(__name__)
 
 MAX_REPORT_BODY_BYTES = 256 * 1024
 MAX_COMMAND_BODY_BYTES = 16 * 1024
+MAX_POLL_RESPONSE_BYTES = 8192
+MAX_REMOTE_PAGES = 6
+MAX_TOTAL_PAGES = 12
 MAX_MESSAGE_BYTES = 767
 MAX_IMAGE_BYTES = 1572864
+
+_DEVICE_ID_PATTERN = re.compile(r"^zube-[0-9a-f]{12}$")
 
 _HEADER_NAME_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _LOCKS: dict[str, threading.Lock] = {}
@@ -95,25 +101,58 @@ def _backup_corrupt_file(path: Path) -> None:
         logger.warning("Zube 状态文件损坏且无法备份：%s", path)
 
 
-def load_state(path: Path) -> dict[str, Any]:
-    """读取设备状态；文件不存在返回空状态，损坏时备份后重置。"""
+def device_state_file(state_dir: Path, device_id: str) -> Path:
+    if not _DEVICE_ID_PATTERN.match(device_id):
+        raise ValueError("device_id 格式无效")
+    return state_dir / f"device_{device_id}.json"
+
+
+def load_device_state(path: Path) -> dict[str, Any]:
+    """读取单台设备状态；文件不存在返回空记录，损坏时备份后重置。"""
     if not path.exists():
-        return {"devices": {}}
+        return {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict) or not isinstance(raw.get("devices"), dict):
-            raise ValueError("状态文件根结构无效")
+        if not isinstance(raw, dict) or not isinstance(raw.get("device_id"), str):
+            raise ValueError("设备状态文件结构无效")
     except (OSError, ValueError, UnicodeDecodeError):
         logger.warning("Zube 状态文件无效，已备份并重置：%s", path)
         _backup_corrupt_file(path)
-        return {"devices": {}}
+        return {}
+    return raw
 
-    devices = {
-        device_id: record
-        for device_id, record in raw["devices"].items()
-        if isinstance(device_id, str) and isinstance(record, dict)
-    }
-    return {"devices": devices}
+
+def _merge_remote(
+    existing: dict[str, Any],
+    report: dict[str, Any],
+) -> tuple[dict[str, Any], int | None, dict[str, Any] | None]:
+    merged = dict(existing.get("remote") or {})
+    incoming = report.get("remote")
+    if isinstance(incoming, dict):
+        for key, value in incoming.items():
+            if value is not None:
+                merged[key] = value
+
+    rev = merged.get("rev") if isinstance(merged.get("rev"), int) else None
+    if isinstance(incoming, dict) and incoming.get("rev") is not None:
+        rev = incoming["rev"]
+    elif isinstance(report.get("rev"), int):
+        rev = report["rev"]
+    elif existing.get("rev") is not None:
+        rev = existing["rev"]
+    if rev is not None:
+        merged["rev"] = rev
+
+    last_command = merged.get("last_command")
+    if isinstance(incoming, dict) and isinstance(incoming.get("last_command"), dict):
+        last_command = incoming["last_command"]
+    elif isinstance(report.get("last_command"), dict):
+        last_command = report["last_command"]
+    elif isinstance(existing.get("last_command"), dict):
+        last_command = existing["last_command"]
+    if last_command is not None:
+        merged["last_command"] = last_command
+    return merged, rev, last_command if isinstance(last_command, dict) else None
 
 
 def _merge_report(
@@ -136,22 +175,19 @@ def _merge_report(
     if isinstance(report.get("wifi"), dict):
         device["wifi"] = report["wifi"]
 
+    merged_remote, rev, last_command = _merge_remote(device, report)
+    device["remote"] = merged_remote
+    if rev is not None:
+        device["rev"] = rev
+    if last_command is not None:
+        device["last_command"] = last_command
+
     if report.get("heartbeat") is True:
-        # 心跳只更新在线信息，保留上一次完整上报的 pages 等数据。
+        # 心跳只更新在线信息、remote 容量与指令结果，保留上一次完整上报的 pages 等数据。
         device["last_heartbeat"] = report
-        if report.get("rev") is not None:
-            device["rev"] = report["rev"]
-        if report.get("last_command") is not None:
-            device["last_command"] = report["last_command"]
     else:
         device["last_report_at"] = now_iso
         device["last_full_report"] = report
-        remote = report.get("remote")
-        if isinstance(remote, dict):
-            if remote.get("rev") is not None:
-                device["rev"] = remote["rev"]
-            if remote.get("last_command") is not None:
-                device["last_command"] = remote["last_command"]
     return device
 
 
@@ -159,18 +195,16 @@ def record_report(
     report: dict[str, Any],
     *,
     source_ip: str | None,
-    state_path: Path,
+    state_dir: Path,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """写入一次完整上报或心跳，返回保存后的设备记录。"""
+    """把一次完整上报或心跳写入该设备独立的状态文件。"""
     now_iso = (now or datetime.now(timezone.utc)).isoformat()
-    with _lock_for(state_path):
-        state = load_state(state_path)
-        device_id = report["device_id"]
-        existing = state["devices"].get(device_id, {})
+    path = device_state_file(state_dir, report["device_id"])
+    with _lock_for(path):
+        existing = load_device_state(path)
         device = _merge_report(existing, report, source_ip, now_iso)
-        state["devices"][device_id] = device
-        _atomic_write_json(state_path, state)
+        _atomic_write_json(path, device)
         return device
 
 
@@ -228,12 +262,21 @@ def _validate_headers(value: str) -> None:
             raise CommandValidationError("request.headers 每行必须包含值")
 
 
+def _validate_tag(mapping: dict[str, Any]) -> int:
+    return _required_int(mapping, "tag", 1, 255)
+
+
 def validate_command(command: Any) -> dict[str, Any]:
-    """校验并规范化一条下发指令；当前只支持 add_request_page。"""
+    """校验并规范化一条下发指令；支持 add_request_page 和 delete_request_page。"""
     if not isinstance(command, dict):
         raise CommandValidationError("指令必须是对象")
-    if command.get("type") != "add_request_page":
-        raise CommandValidationError("当前只支持 add_request_page 指令")
+    command_type = command.get("type")
+    if command_type == "delete_request_page":
+        return {"type": "delete_request_page", "tag": _validate_tag(command)}
+    if command_type != "add_request_page":
+        raise CommandValidationError("当前只支持 add_request_page 和 delete_request_page 指令")
+
+    tag = _validate_tag(command)
 
     raw_name = command.get("name")
     if raw_name is None:
@@ -276,6 +319,7 @@ def validate_command(command: Any) -> dict[str, Any]:
 
     return {
         "type": "add_request_page",
+        "tag": tag,
         "name": name,
         "enabled": enabled,
         "request": {
@@ -291,23 +335,53 @@ def validate_command(command: Any) -> dict[str, Any]:
     }
 
 
-def _command_entries(raw: Any) -> list[Any]:
-    if not isinstance(raw, dict):
-        raise CommandValidationError("指令文件根节点必须是对象")
-    if "commands" in raw:
-        if "command" in raw or "rev" in raw:
-            raise CommandValidationError("指令文件不能同时使用两种格式")
-        commands = raw["commands"]
-        if not isinstance(commands, list):
-            raise CommandValidationError("commands 必须是数组")
-        return commands
-    if "command" in raw or "rev" in raw:
-        return [{"rev": raw.get("rev"), "command": raw.get("command")}]
-    raise CommandValidationError("指令文件缺少 command 或 commands")
+@dataclass(frozen=True)
+class CommandBatch:
+    rev: int
+    device_ids: frozenset[str] | None  # None 表示面向所有设备
+    commands: list[dict[str, Any]]
+
+    def matches(self, device_id: str) -> bool:
+        return self.device_ids is None or device_id in self.device_ids
 
 
-def load_commands(path: Path) -> list[tuple[int, dict[str, Any]]]:
-    """读取并校验指令文件，返回合法指令列表；异常文件只记录日志。"""
+def _target_device_ids(entry: dict[str, Any]) -> frozenset[str] | None:
+    raw = entry.get("device_id")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        values = [raw]
+    elif isinstance(raw, list) and raw and all(isinstance(v, str) for v in raw):
+        values = raw
+    else:
+        raise CommandValidationError("device_id 必须是非空字符串或非空字符串数组")
+    for value in values:
+        if not _DEVICE_ID_PATTERN.match(value):
+            raise CommandValidationError("device_id 格式无效")
+    return frozenset(values)
+
+
+def _validate_batch(entry: Any) -> CommandBatch:
+    if not isinstance(entry, dict):
+        raise CommandValidationError("指令条目必须是对象")
+    rev = _required_int(entry, "rev", 1)
+    target_ids = _target_device_ids(entry)
+    has_commands = "commands" in entry
+    has_command = "command" in entry
+    if has_commands == has_command:
+        raise CommandValidationError("每个条目必须且只能包含 command 或 commands 之一")
+    if has_command:
+        commands = [validate_command(entry["command"])]
+    else:
+        raw_commands = entry["commands"]
+        if not isinstance(raw_commands, list) or not 1 <= len(raw_commands) <= 2:
+            raise CommandValidationError("commands 必须包含 1-2 条指令")
+        commands = [validate_command(item) for item in raw_commands]
+    return CommandBatch(rev=rev, device_ids=target_ids, commands=commands)
+
+
+def load_command_batches(path: Path) -> list[CommandBatch]:
+    """读取并校验指令文件中的批次队列；非法批次跳过并记日志。"""
     if not path.exists():
         return []
     try:
@@ -315,42 +389,95 @@ def load_commands(path: Path) -> list[tuple[int, dict[str, Any]]]:
     except (OSError, ValueError, UnicodeDecodeError):
         logger.error("Zube 指令文件无效，本次不下发指令：%s", path)
         return []
-
-    try:
-        entries = _command_entries(raw)
-    except CommandValidationError as error:
-        logger.error("Zube 指令文件结构无效，本次不下发指令：%s（%s）", path, error)
+    if not isinstance(raw, list):
+        logger.error("Zube 指令文件根节点必须是数组，本次不下发指令：%s", path)
         return []
 
-    valid_commands: list[tuple[int, dict[str, Any]]] = []
-    for index, entry in enumerate(entries, start=1):
+    batches: list[CommandBatch] = []
+    for index, entry in enumerate(raw, start=1):
         try:
-            if not isinstance(entry, dict):
-                raise CommandValidationError("指令条目必须是对象")
-            rev = entry.get("rev")
-            if isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
-                raise CommandValidationError("rev 必须是非负整数")
-            command = validate_command(entry.get("command"))
+            batches.append(_validate_batch(entry))
         except CommandValidationError as error:
             logger.error("Zube 指令文件第 %s 条无效，已跳过：%s", index, error)
+    batches.sort(key=lambda item: item.rev)
+    return batches
+
+
+def _remote_page_tags(device: dict[str, Any]) -> set[int] | None:
+    report = device.get("last_full_report")
+    pages = report.get("pages") if isinstance(report, dict) else None
+    if not isinstance(pages, list):
+        return None
+    tags: set[int] = set()
+    for page in pages:
+        if not isinstance(page, dict) or page.get("type") != "request":
             continue
-        valid_commands.append((rev, command))
-    return valid_commands
+        tag = page.get("tag", 0)
+        if isinstance(tag, int) and not isinstance(tag, bool) and tag > 0:
+            tags.add(tag)
+    return tags
+
+
+def _int_field(mapping: Any, key: str) -> int | None:
+    if not isinstance(mapping, dict):
+        return None
+    value = mapping.get(key)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _capacity_can_add(device: dict[str, Any], extra_pages: int) -> bool:
+    remote = device.get("remote")
+    if isinstance(remote, dict) and remote.get("can_add") is False:
+        return False
+    report = device.get("last_full_report")
+    pages = report.get("pages") if isinstance(report, dict) else None
+    remote_count = _int_field(remote, "pages")
+    if remote_count is None and isinstance(pages, list):
+        remote_count = len(_remote_page_tags(device) or set())
+    total_count = _int_field(remote, "total_pages")
+    if total_count is None and isinstance(pages, list):
+        total_count = len(pages)
+    if remote_count is not None and remote_count + extra_pages > MAX_REMOTE_PAGES:
+        return False
+    if total_count is not None and total_count + extra_pages > MAX_TOTAL_PAGES:
+        return False
+    return True
+
+
+def is_batch_blocked_by_capacity(batch: CommandBatch, device: dict[str, Any]) -> bool:
+    """同批无删除腾位且新增不存在的新 tag 时，若容量已满则拦截。"""
+    if not device or any(cmd["type"] == "delete_request_page" for cmd in batch.commands):
+        return False
+    add_tags = [cmd["tag"] for cmd in batch.commands if cmd["type"] == "add_request_page"]
+    existing_tags = _remote_page_tags(device) or set()
+    new_tags = {tag for tag in add_tags if tag not in existing_tags}
+    if not new_tags:
+        return False
+    return not _capacity_can_add(device, extra_pages=len(new_tags))
 
 
 def select_command(
     path: Path,
+    device_id: str,
     device_rev: int,
-) -> tuple[int, dict[str, Any]] | None:
-    """选择一条 rev 大于设备已处理版本的最小 rev 指令。"""
-    eligible = [
-        (rev, command)
-        for rev, command in load_commands(path)
-        if rev > device_rev
-    ]
-    if not eligible:
-        return None
-    return min(eligible, key=lambda item: item[0])
+    device: dict[str, Any] | None = None,
+) -> tuple[int, list[dict[str, Any]]] | None:
+    """按设备选择 rev 大于设备已处理版本的最小 rev 批次，跳过被容量拦截的批次。"""
+    device = device or {}
+    for batch in load_command_batches(path):
+        if batch.rev <= device_rev or not batch.matches(device_id):
+            continue
+        if is_batch_blocked_by_capacity(batch, device):
+            logger.warning(
+                "Zube 设备远程容量已满，跳过批次 rev=%s（device=%s）",
+                batch.rev,
+                device_id,
+            )
+            continue
+        return batch.rev, batch.commands
+    return None
 
 
 def load_message(path: Path, key: str) -> str:

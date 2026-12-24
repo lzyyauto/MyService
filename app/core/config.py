@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     BARK_DEFAULT_DEVICE_KEY: str | None = Field(default=None, repr=False, exclude=True)
 
     ENABLE_PUBLIC_REQUEST_DUMP: bool = False
-    ZUBE_STATE_PATH: str = "data/zube/devices.json"
+    ZUBE_STATE_PATH: str = "data/zube"
     ZUBE_COMMAND_PATH: str = "data/zube/commands.json"
     ZUBE_MESSAGE_PATH: str = "data/zube/messages.json"
     ZUBE_IMAGE_DIR: str = "data/images"
