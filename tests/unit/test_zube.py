@@ -170,6 +170,22 @@ def test_report_saves_per_device_snapshot_without_authentication(monkeypatch, tm
     assert _state(tmp_path)["name"] == "客厅小电视"
 
 
+def test_report_accepts_clock_page_type(monkeypatch, tmp_path) -> None:
+    client = _client(monkeypatch, tmp_path)
+    payload = _full_report()
+    payload["pages"].insert(
+        0,
+        {"id": 0, "type": "clock", "enabled": True, "name": "时钟", "tag": 0},
+    )
+    payload["remote"]["total_pages"] = 4
+
+    response = client.post("/api/zube/report", json=payload)
+
+    assert response.status_code == 200
+    saved_pages = _state(tmp_path)["last_full_report"]["pages"]
+    assert saved_pages[0] == {"id": 0, "type": "clock", "enabled": True, "name": "时钟", "tag": 0}
+
+
 def test_full_report_does_not_require_pages(monkeypatch, tmp_path) -> None:
     client = _client(monkeypatch, tmp_path)
     payload = _full_report()

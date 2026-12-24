@@ -58,7 +58,7 @@ class ZubePage(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: StrictInt
-    type: Literal["status", "weather", "image", "request"]
+    type: Literal["status", "weather", "image", "request", "clock"]
     enabled: bool
     name: str
     tag: StrictInt = Field(default=0, ge=0, le=255)
