@@ -293,3 +293,124 @@ td strong { color: var(--text); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Zube 管理页面 (/zube，内网免鉴权) */
+.zube-admin-shell { padding-top: 32px; }
+.zube-header { align-items: center; margin-bottom: 20px; }
+.zube-header h1 { font-size: clamp(1.6rem, 3vw, 2.3rem); letter-spacing: -0.03em; }
+.zube-header p:last-child { font-size: 0.92rem; }
+.zube-admin-shell button { display: inline-flex; align-items: center; gap: 6px; justify-content: center; }
+.zube-admin-shell .icon-only { width: 38px; min-height: 38px; padding: 0; flex: 0 0 auto; }
+.zube-admin-shell .primary-button { min-height: 40px; }
+.zube-auto-width { width: auto !important; }
+.zube-admin-shell textarea, .zube-admin-shell select, .zube-admin-shell input[type="text"],
+.zube-admin-shell input:not([type]), .zube-admin-shell input[type="number"] {
+  width: 100%; border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px;
+  background: var(--surface); color: var(--text); font-size: 0.88rem; font-weight: 500;
+}
+.zube-admin-shell textarea { resize: vertical; font-family: inherit; line-height: 1.5; }
+.zube-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.zube-tabs button { min-height: 42px; padding: 0 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); font-weight: 700; }
+.zube-tabs button.active { background: var(--text); color: var(--surface); border-color: var(--text); }
+.zube-tab-count { font-size: 0.75rem; opacity: 0.75; background: rgba(120, 130, 150, 0.15); padding: 1px 7px; border-radius: 999px; }
+.zube-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: 0 3px 16px rgba(43, 62, 89, 0.035); }
+.zube-stack { display: grid; gap: 18px; }
+.zube-panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.zube-panel-head h2, .zube-toolbar h2 { margin: 0 0 6px; font-size: 1.15rem; }
+.zube-panel-head p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.zube-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; }
+.zube-muted-small { color: var(--muted); font-size: 0.8rem; margin: 0; }
+.zube-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.zube-field-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.zube-field-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.zube-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.84rem; font-weight: 700; }
+.zube-field > span { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+.zube-field.span-2 { grid-column: span 2; }
+.zube-field-grid.cols-4 .zube-field.span-2 { grid-column: span 2; }
+.zube-segment { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.zube-segment.wrap { flex-wrap: wrap; margin-bottom: 12px; }
+.zube-segment button { border: 0; background: transparent; padding: 7px 12px; border-radius: 7px; font-weight: 700; font-size: 0.84rem; color: var(--muted); }
+.zube-segment button.active { background: var(--text); color: var(--surface); }
+.zube-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.zube-actions.wrap { flex-wrap: wrap; }
+.zube-color-field { display: flex; gap: 6px; align-items: center; }
+.zube-color-field input[type="color"] { width: 36px; height: 38px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: transparent; flex: 0 0 auto; }
+.zube-details { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 12px 0; background: var(--surface-soft); }
+.zube-details summary { cursor: pointer; font-weight: 700; font-size: 0.85rem; }
+.zube-details .zube-field { margin-top: 10px; }
+.zube-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; border: 1px dashed var(--border); border-radius: 16px; padding: 48px 24px; color: var(--muted); background: var(--surface); }
+.zube-empty p { margin: 0; max-width: 480px; }
+.zube-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.zube-dot.online { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); }
+.zube-dot.offline { background: #94a3b8; }
+.zube-badge { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--border); color: var(--muted); }
+.zube-error-text { color: var(--danger) !important; }
+.danger-text { color: var(--danger) !important; }
+.zube-device-list { display: grid; gap: 14px; }
+.zube-device-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.zube-device-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.zube-device-title h3 { margin: 0; font-size: 1.1rem; }
+.zube-device-title code { font-size: 0.8rem; color: var(--muted); }
+.zube-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.zube-stat-grid > div { background: var(--surface-soft); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.zube-stat-grid span { font-size: 0.76rem; color: var(--muted); }
+.zube-stat-grid strong { font-size: 0.95rem; word-break: break-word; }
+.zube-stat-grid small { color: var(--muted); font-size: 0.75rem; word-break: break-word; }
+.zube-device-detail { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.zube-table-scroll { overflow-x: auto; margin-top: 14px; }
+.zube-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.zube-table th { text-align: left; color: var(--muted); font-weight: 700; font-size: 0.78rem; padding: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.zube-table td { padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.zube-break-all { word-break: break-all; }
+.zube-url-inline { font-size: 0.78rem; word-break: break-all; }
+.zube-cmd-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.zube-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; }
+.zube-chip { border: 1px solid var(--border); background: var(--surface-soft); border-radius: 999px; padding: 4px 10px; font-size: 0.78rem; font-weight: 600; }
+.zube-feed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+.zube-feed-card { display: flex; flex-direction: column; }
+.zube-feed-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.zube-feed-preview { display: flex; justify-content: center; align-items: center; margin-bottom: 12px; background: #000; border-radius: 12px; overflow: hidden; }
+.zube-feed-preview img { width: 200px; height: 200px; object-fit: contain; display: block; }
+.zube-text-tile { width: 200px; height: 200px; color: #fff; padding: 14px; font-size: 0.95rem; white-space: pre-wrap; word-break: break-word; overflow: hidden; }
+.zube-url-row { display: flex; align-items: center; gap: 6px; }
+.zube-url-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.76rem; background: var(--surface-soft); padding: 8px; border-radius: 8px; }
+.inline-flex-center { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; min-height: 38px; border-radius: 11px; }
+.zube-board-layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 20px; }
+.zube-message-list { display: grid; gap: 8px; margin: 12px 0; }
+.zube-message-item { display: flex; align-items: center; gap: 8px; }
+.zube-preview-pane { display: flex; flex-direction: column; gap: 12px; }
+.zube-preview-label { margin: 0; font-weight: 700; font-size: 0.85rem; color: var(--muted); }
+.zube-screen-frame { width: 248px; height: 248px; background: #000; border: 4px solid #1e293b; border-radius: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.zube-screen-frame img { width: 240px; height: 240px; display: block; image-rendering: pixelated; }
+.zube-preview-error { color: #fca5a5; font-size: 0.82rem; padding: 12px; text-align: center; word-break: break-word; }
+.zube-json-preview { color: #86efac; font-size: 0.78rem; white-space: pre-wrap; word-break: break-word; padding: 10px; margin: 0; max-height: 230px; overflow: auto; }
+.zube-checkbox-row label { display: flex; align-items: center; gap: 8px; font-size: 0.84rem; font-weight: 600; cursor: pointer; }
+.zube-modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, 0.5); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.zube-modal { width: min(1040px, 100%); max-height: 92vh; overflow-y: auto; background: var(--surface); border-radius: 18px; padding: 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.2); }
+.zube-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; }
+.zube-dispatch-drawer { margin-top: 24px; display: grid; gap: 10px; justify-items: start; }
+.zube-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-weight: 600; }
+.zube-alert.error { background: var(--danger-soft); color: var(--danger); }
+.zube-toast { position: fixed; right: 20px; bottom: 20px; z-index: 100; max-width: min(520px, calc(100vw - 40px)); background: #172033; color: #f8fafc; padding: 13px 18px; border-radius: 12px; font-size: 0.88rem; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); line-height: 1.5; }
+.zube-toast.error { background: #b91c1c; }
+.zube-spin { animation: zube-spin 1s linear infinite; }
+@keyframes zube-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+@media (max-width: 860px) {
+  .zube-field-grid, .zube-field-grid.cols-3, .zube-field-grid.cols-4 { grid-template-columns: 1fr; }
+  .zube-field.span-2, .zube-field-grid.cols-4 .zube-field.span-2 { grid-column: span 1; }
+  .zube-board-layout, .zube-editor-layout { grid-template-columns: 1fr; }
+  .zube-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zube-modal { padding: 16px; }
+}
+
+/* 细节修正：下发抽屉全宽、预览框贴合 240 原图、顶部按钮防折行 */
+.zube-dispatch-drawer { justify-items: stretch; }
+.zube-dispatch-drawer > .quiet-button { justify-self: start; }
+.zube-header button { white-space: nowrap; }
+.zube-feed-preview { background: transparent; }
+.zube-feed-preview img { width: 240px; height: 240px; border: 4px solid #1e293b; border-radius: 12px; }
+@media (max-width: 860px) {
+  .zube-header { flex-direction: column; align-items: stretch; }
+  .zube-header .zube-actions button { flex: 1; }
+}

@@ -34,6 +34,7 @@ docker compose -f docker-compose.external-postgres.yml up -d --wait
 
 业务凭据来自数据库 users.api_key，没有公开注册接口。看板支持原始 Key 或 Bearer 前缀。
 完整接口见 API 的 /api/v1/openapi.json。Zube 与可选调试接口无鉴权，两个端口都只允许可信网络访问。
+前端 `/zube` 是 Zube 专用管理页（内网免登录）：查看设备上报与容量、自定义生成 240×240 图片/文字接口（Feeds）、维护留言板和编号文案、可视化写入下发指令队列。设计说明见 [docs/zube管理界面](docs/zube管理界面/README.md)。
 Web 数据目录默认 ./data，图片放 images/，设备 JSON 放 zube/。备份时同时保留数据库和文件。
 
 ## 开发

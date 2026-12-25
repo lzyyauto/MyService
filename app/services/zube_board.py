@@ -320,6 +320,17 @@ def render_board(content: BoardContent, font_path: str | None = None) -> bytes:
     return buffer.getvalue()
 
 
+def invalidate_board_cache(path: Path | None = None) -> None:
+    """清除指定留言板文件（或全部留言板）的内存缓存，使下次请求立即重绘。"""
+    with _CACHE_LOCK:
+        if path is None:
+            _CACHE.clear()
+            return
+        target = str(path.resolve())
+        for key in [key for key in _CACHE if key[0] == target]:
+            del _CACHE[key]
+
+
 def reset_board_cache() -> None:
     """清空留言板缓存，供测试使用。"""
     with _CACHE_LOCK:

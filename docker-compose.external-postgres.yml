@@ -44,6 +44,7 @@ services:
       ZUBE_BOARD_PATH: ${ZUBE_BOARD_PATH:-data/zube/board.json}
       ZUBE_BOARD_REFRESH_SECONDS: ${ZUBE_BOARD_REFRESH_SECONDS:-60}
       ZUBE_BOARD_FONT_PATH: ${ZUBE_BOARD_FONT_PATH:-}
+      ZUBE_FEEDS_PATH: ${ZUBE_FEEDS_PATH:-data/zube/feeds.json}
 
   notion-delivery:
     <<: *api

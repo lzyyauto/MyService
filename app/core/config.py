@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     ZUBE_BOARD_PATH: str = "data/zube/board.json"
     ZUBE_BOARD_REFRESH_SECONDS: int = Field(default=60, ge=0)
     ZUBE_BOARD_FONT_PATH: str | None = None
+    ZUBE_FEEDS_PATH: str = "data/zube/feeds.json"
 
     @model_validator(mode="before")
     @classmethod

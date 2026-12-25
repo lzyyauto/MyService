@@ -32,6 +32,11 @@ from app.services.zube import (
 )
 
 logger = logging.getLogger(__name__)
+from app.services.zube_admin import (
+    FeedEvaluateError,
+    evaluate_feed,
+    load_feeds,
+)
 from app.services.zube_board import BoardUnavailable, get_board_image
 
 router = APIRouter()
@@ -268,3 +273,28 @@ def board(request: Request) -> Response:
 @router.head("/board", include_in_schema=False)
 def board_head() -> Response:
     return _board_response("HEAD")
+
+
+@router.get(
+    "/feed/{slug}",
+    summary="按标识返回自定义内容源（240×240 图片或文字 JSON）",
+    description="公开接口，不要求鉴权。按管理页面配置的内容源实时求值，返回 PNG 图片或 message JSON。",
+)
+@router.post("/feed/{slug}", include_in_schema=False)
+@router.head("/feed/{slug}", include_in_schema=False)
+def feed(slug: str, request: Request) -> Response:
+    try:
+        items = load_feeds(Path(settings.ZUBE_FEEDS_PATH))
+    except Exception:
+        raise HTTPException(status_code=503, detail="内容源配置不可用", headers=_NO_STORE)
+    item = next((entry for entry in items if entry.get("slug") == slug), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="内容源不存在", headers=_NO_STORE)
+    try:
+        media_type, data = evaluate_feed(item, font_path=settings.ZUBE_BOARD_FONT_PATH)
+    except FeedEvaluateError as error:
+        raise HTTPException(status_code=503, detail=str(error), headers=_NO_STORE)
+    headers = {**_NO_STORE, "Content-Length": str(len(data))}
+    if request.method == "HEAD":
+        return Response(status_code=200, media_type=media_type, headers=headers)
+    return Response(content=data, media_type=media_type, headers=headers)

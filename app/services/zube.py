@@ -65,7 +65,7 @@ def _lock_for(path: Path) -> threading.Lock:
         return lock
 
 
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+def _atomic_write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     file_descriptor, temp_name = tempfile.mkstemp(
         dir=path.parent,

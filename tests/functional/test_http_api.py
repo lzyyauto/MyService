@@ -29,6 +29,16 @@ def test_root_and_openapi_expose_only_active_http_features(
         "/api/v1/rest-records/sessions/{anchor_record_id}",
         "/api/v1/sport-records/",
         "/api/zube/board",
+        "/api/zube/feed/{slug}",
+        "/api/zube/admin/board",
+        "/api/zube/admin/commands",
+        "/api/zube/admin/commands/{rev}",
+        "/api/zube/admin/feeds",
+        "/api/zube/admin/feeds/{slug}",
+        "/api/zube/admin/feeds/preview",
+        "/api/zube/admin/messages",
+        "/api/zube/admin/messages/{key}",
+        "/api/zube/admin/overview",
         "/api/zube/commands",
         "/api/zube/image/{name}",
         "/api/zube/message/{key}",
@@ -448,3 +458,49 @@ def test_cross_year_session_bounds_and_scoped_delete(base_url, prepared_backend,
     assert set(deleted["deleted_record_ids"]) == set(ids[:2])
     february = requests.get(url, params={"period": "2025-02"}, headers=headers, timeout=5).json()
     assert february["summary"]["complete_sessions"] == february["summary"]["incomplete_sessions"] == 1
+
+
+def test_zube_admin_and_feed_endpoints_work_without_authentication(
+    base_url: str,
+    prepared_backend: None,
+) -> None:
+    from io import BytesIO
+    from PIL import Image
+
+    overview = requests.get(f"{base_url}/api/zube/admin/overview", timeout=5)
+    assert overview.status_code == 200
+    assert "devices" in overview.json()
+
+    created = requests.post(
+        f"{base_url}/api/zube/admin/feeds",
+        json={"title": "功能测试文字", "source": {"kind": "static", "text": "功能测试 240 图"}},
+        timeout=5,
+    )
+    assert created.status_code == 201, created.text
+    slug = created.json()["feed"]["slug"]
+
+    feed = requests.get(f"{base_url}/api/zube/feed/{slug}", timeout=5)
+    assert feed.status_code == 200
+    assert feed.headers["Content-Type"] == "image/png"
+    assert feed.headers["Cache-Control"] == "no-store"
+    img = Image.open(BytesIO(feed.content))
+    assert img.size == (240, 240)
+
+    queued = requests.post(
+        f"{base_url}/api/zube/admin/commands",
+        json={
+            "device_id": "zube-1c29043a8c64",
+            "command": {
+                "type": "add_request_page",
+                "tag": 21,
+                "name": "功能测试",
+                "request": {"kind": 1, "url": f"{base_url}/api/zube/feed/{slug}", "method": 0, "refreshMin": 5, "imageLimit": 1},
+            },
+        },
+        timeout=5,
+    )
+    assert queued.status_code == 201, queued.text
+    assert queued.json()["created"][0]["command"]["request"]["url"] == f"{base_url}/api/zube/feed/{slug}"
+
+    assert requests.delete(f"{base_url}/api/zube/admin/feeds/{slug}", timeout=5).status_code == 200
+    assert requests.get(f"{base_url}/api/zube/feed/{slug}", timeout=5).status_code == 404

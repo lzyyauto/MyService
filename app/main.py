@@ -4,7 +4,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1.endpoints import notion_ingest, public_request_dump, rest_records, sport_records, zube
+from app.api.v1.endpoints import notion_ingest, public_request_dump, rest_records, sport_records, zube, zube_admin
 from app.core.config import settings
 from app.db.init_db import init_db
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -103,6 +103,11 @@ def create_app() -> FastAPI:
     app.include_router(
         zube.router,
         prefix="/api/zube",
+        tags=["Zube 设备"],
+    )
+    app.include_router(
+        zube_admin.router,
+        prefix="/api/zube/admin",
         tags=["Zube 设备"],
     )
     if settings.ENABLE_PUBLIC_REQUEST_DUMP:
